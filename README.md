@@ -207,6 +207,9 @@ can change from how they were written.
 DefinitionOrder.exclude = ["src/main/scala/vendored/", "/Generated\\.scala$"]
 ```
 
+That is the only setting. A key the rule doesn't know, such as a misspelt
+`exclud`, fails the run rather than being ignored.
+
 ## Limitations
 
 - The rule only sees uses that SemanticDB records. That includes what the

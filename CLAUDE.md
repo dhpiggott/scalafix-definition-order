@@ -19,7 +19,9 @@ when working on the rule itself.
   `rule = DefinitionOrder`, plus an output of the same name unless the rule must
   leave the input unchanged, in which case its `// assert: DefinitionOrder`
   comments name the diagnostics it reports. The fixtures are excluded from
-  scalafmt, because formatting one would change what it tests.
+  scalafmt, because formatting one would change what it tests. The one
+  exception is configuration that fails to load, where the rule never runs:
+  `DefinitionOrderConfigSuite` tests the decoder on its own.
 - The rule is run on its own sources. Scalafix can't load a rule into the
   project that compiles it, so `dogfood` compiles `rules`' sources a second time
   and loads the rule from `rules` (`rules % ScalafixConfig`). After changing the
