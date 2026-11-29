@@ -106,8 +106,8 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
             run,
             "These definitions are out of order, and putting them in " +
               "order would move one that holds a scalafix:off range or a " +
-              "scalafix:ok comment past another, and the rule leaves those " +
-              "in place. Move them by hand."
+              "scalafix:ok comment past another, or past an enum's cases, " +
+              "and the rule leaves those in place. Move them by hand."
           )
         )
       case None => None
@@ -120,8 +120,8 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
     val pieces = items.indices.toList
       .flatMap { id =>
         val item = items(id)
-        item.kept match {
-          case Some(range) => List(Piece(keptBlockOf(item, range), Some(id)))
+        wholeBlockOf(item) match {
+          case Some(block) => List(Piece(block, Some(id)))
           case None        =>
             item.stats.map { stat =>
               Piece(blockOf(stat), Some(id).filter(_ => holdsSuppression(stat)))
@@ -150,17 +150,29 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
       range.overlaps(run) && !anchors.exists(_.encloses(range))
     }
 
-  // The anchors in the order `order` puts them in: one for a kept range,
-  // and one for each definition holding a suppression, so a class and its
-  // companion that both hold one are two anchors, class first.
+  // The anchors in the order `order` puts them in: one for a kept range or
+  // a run of enum cases, and one for each definition holding a suppression,
+  // so a class and its companion that both hold one are two anchors, class
+  // first.
   def anchorsInOrder(items: Vector[Item], order: List[ItemId]): List[Piece] =
     order.flatMap { id =>
       val item = items(id)
-      item.kept match {
-        case Some(range) => List(Piece(keptBlockOf(item, range), Some(id)))
+      wholeBlockOf(item) match {
+        case Some(block) => List(Piece(block, Some(id)))
         case None        =>
           anchoredStats(item).map(stat => Piece(blockOf(stat), Some(id)))
       }
+    }
+
+  // The one block an item that stays where it is as a whole is written in
+  // (see `Item.isAnchoredWhole`), from its first definition's block to its
+  // last's, taking in whatever is written between them.
+  private def wholeBlockOf(item: Item): Option[Span] =
+    item.kept match {
+      case Some(range)               => Some(keptBlockOf(item, range))
+      case None if item.isEnumCases =>
+        Some(Span(blockOf(item.stats.head).start, blockOf(item.stats.last).end))
+      case None => None
     }
 
   // A kept item's block runs from its `scalafix:off` comment to the end of
@@ -185,11 +197,12 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
     }
 
   // The definitions of an item that stay where they are: all of a kept
-  // range's, and of any other item those that hold a suppression (see
-  // `holdsSuppression`). Of a class and its companion, that can be only one
-  // of the two, and the other is still free to move to its side.
+  // range's or a run of enum cases', and of any other item those that hold
+  // a suppression (see `holdsSuppression`). Of a class and its companion,
+  // that can be only one of the two, and the other is still free to move to
+  // its side.
   def anchoredStats(item: Item): List[Stat] =
-    if (item.kept.isDefined) item.stats
+    if (item.isAnchoredWhole) item.stats
     else item.stats.filter(holdsSuppression)
 
   // Whether a `scalafix:off` range or a `scalafix:ok` comment lies within

@@ -64,7 +64,7 @@ private[scalafix] object Scopes {
   }
 
   // What the rule moves as one: a definition, a class or trait with its
-  // companion, or everything in one kept range.
+  // companion, everything in one kept range, or one run of enum cases.
   final case class Item(
       stats: List[Stat],
       kept: Option[Span],
@@ -72,8 +72,14 @@ private[scalafix] object Scopes {
       isType: Boolean,
       isDeclaration: Boolean,
       isStrict: Boolean,
+      isEnumCases: Boolean,
       symbols: Set[Symbol]
-  )
+  ) {
+    // Whether the whole item stays where it is written, as one block: a kept
+    // range, or a run of enum cases, whose ordinals follow their written
+    // order.
+    def isAnchoredWhole: Boolean = kept.isDefined || isEnumCases
+  }
 
   // An item's index in its scope's `items`. Orders, edges and phases (see
   // `CanonicalOrder.orderOf`) are made of these; most of the other Ints are
@@ -93,6 +99,28 @@ private[scalafix] object Scopes {
     case defn: Defn.Val => !defn.mods.exists(_.isInstanceOf[Mod.Lazy])
     case _: Defn.Var    => true
     case _              => false
+  }
+
+  def isEnumCase(stat: Stat): Boolean = stat match {
+    case _: Defn.EnumCase | _: Defn.RepeatedEnumCase => true
+    case _                                           => false
+  }
+
+  // The runs of enum cases in a scope: cases written one after another,
+  // with nothing but whitespace and comments between them. Each case maps
+  // to the run it is in, and both are given by where they start, since
+  // offsets tell statements apart.
+  def enumCaseRuns(stats: List[Stat]): Map[Int, Int] = {
+    val (runs, _) =
+      stats.foldLeft((Map.empty[Int, Int], Option.empty[Int])) {
+        case ((runs, run), stat) =>
+          if (!isEnumCase(stat)) (runs, None)
+          else {
+            val start = run.getOrElse(stat.pos.start)
+            (runs + (stat.pos.start -> start), Some(start))
+          }
+      }
+    runs
   }
 
   def isType(stat: Stat): Boolean = stat match {
@@ -129,7 +157,8 @@ private[scalafix] object Scopes {
   // they're private to scalameta, so the compiler can't be shown that.
   // A `val` or `var` has patterns (`pats`) on its left rather than a name:
   // `val a, b = 0` has two, and `val (x, y) = pair` one, which binds two
-  // names. An enum case is part of its enum, not a definition of its own.
+  // names. An enum case defines its name, or each of its names in
+  // `case A, B`.
   private def definitionNames(defn: Defn): List[Name] = defn match {
     case defn: Defn.Def            => List(defn.name)
     case defn: Defn.Macro          => List(defn.name)
@@ -143,8 +172,9 @@ private[scalafix] object Scopes {
     case defn: Defn.Given          => List(defn.name)
     case defn: Defn.GivenAlias     => List(defn.name)
     case defn: Defn.ExtensionGroup => extensionNames(defn)
-    case _: Defn.EnumCase | _: Defn.RepeatedEnumCase => Nil
-    case _                                           => Nil
+    case defn: Defn.EnumCase         => List(defn.name)
+    case defn: Defn.RepeatedEnumCase => defn.cases
+    case _                           => Nil
   }
 
   // An extension's methods can be abstract, in a trait.
