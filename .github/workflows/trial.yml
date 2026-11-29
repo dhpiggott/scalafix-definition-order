@@ -74,8 +74,10 @@ jobs:
       - name: Run the rule over ${{ matrix.repo }}
         run: .github/scripts/trial.sh ${{ matrix.repo }}
 
+      # Also after the step above fails, since a rewrite that no longer
+      # compiles is the one most worth looking at.
       - name: Upload the rewrite
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v5
         with:
           name: trial-${{ strategy.job-index }}
