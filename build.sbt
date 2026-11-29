@@ -2,7 +2,7 @@ inThisBuild(
   List(
     organization := "io.github.dhpiggott",
     homepage := Some(
-      url("https://github.com/dhpiggott/scalafix-definition-order")
+      uri("https://github.com/dhpiggott/scalafix-definition-order")
     ),
     licenses := List(License.Apache2),
     developers := List(
@@ -10,11 +10,23 @@ inThisBuild(
         "dhpiggott",
         "David Piggott",
         "david@piggott.me.uk",
-        url("https://github.com/dhpiggott")
+        uri("https://github.com/dhpiggott")
       )
     ),
-    scalaVersion := scala213
+    scalaVersion := scala213,
+    // 0.x releases may break their API in any minor version, and from 1.0
+    // only in a major one, which is what lets sbt tell a consumer whether two
+    // versions it is asked to evict between are compatible.
+    versionScheme := Some("early-semver")
   )
+)
+
+// sbt-ci-release brings in sbt-git, which defines these for every project,
+// but only sbt-git itself reads them, so sbt's check for unused keys flags
+// each one on every load.
+Global / excludeLintKeys ++= Set(
+  git.gitDescribedVersion,
+  git.gitUncommittedChanges
 )
 
 lazy val scala212 = _root_.scalafix.sbt.BuildInfo.scala212
