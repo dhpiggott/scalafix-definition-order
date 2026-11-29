@@ -256,16 +256,23 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
   }
 
   // Beside whitespace rather than on the definition there, which may be
-  // the first token of a kept range.
+  // the first token of a kept range. Only two tokens matter: the first
+  // token from the offset, which starts there if any token does, and the
+  // one before it, the only token with any width that can end there. An
+  // insertion is always at the edge of a run or a kept range, so one of
+  // them is whitespace: the indent before a definition, or the line break
+  // after one.
   private def insertAt(offset: Int, insertion: String): Option[Patch] = {
     val index = firstTokenFrom(offset)
-    val nearby = tokens.slice(index - 2, index + 2)
-    val whitespace = nearby.filter(_.isInstanceOf[Token.Whitespace])
-    val before = whitespace.find(_.end == offset)
-    val after = whitespace.find(_.start == offset)
-    before
+    def whitespaceAt(index: Int, touches: Token => Boolean) =
+      tokens.lift(index).filter { token =>
+        token.isInstanceOf[Token.Whitespace] && touches(token)
+      }
+    whitespaceAt(index - 1, _.end == offset)
       .map(Patch.addRight(_, insertion))
-      .orElse(after.map(Patch.addLeft(_, insertion)))
+      .orElse(
+        whitespaceAt(index, _.start == offset).map(Patch.addLeft(_, insertion))
+      )
   }
 
   // The index of the first token starting at or after `offset`.
