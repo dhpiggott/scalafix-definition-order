@@ -28,7 +28,7 @@ private[scalafix] object Scopes {
 
   // Offsets into the file, end exclusive.
   final case class Span(start: Int, end: Int) {
-    def contains(other: Span): Boolean =
+    def encloses(other: Span): Boolean =
       start <= other.start && other.end <= end
 
     def overlaps(other: Span): Boolean = start < other.end && other.start < end

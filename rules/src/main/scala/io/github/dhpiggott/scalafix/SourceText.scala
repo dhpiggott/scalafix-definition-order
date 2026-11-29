@@ -56,7 +56,7 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
   private val tokenStarts: Array[Int] = tokens.map(_.start).toArray
 
   def keptRangeOf(stat: Stat): Option[Span] =
-    keptRanges.find(_.contains(Span(stat.pos.start, stat.pos.end)))
+    keptRanges.find(_.encloses(Span(stat.pos.start, stat.pos.end)))
 
   // Why a scope can't be rewritten into `order`, if it can't, and where.
   // Only whitespace may separate its definitions: anything else between two
@@ -147,7 +147,7 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
   // across from one definition into the next.
   private def suppressedWithin(run: Span, anchors: List[Span]): Boolean =
     (keptRanges ++ okLines).exists { range =>
-      range.overlaps(run) && !anchors.exists(_.contains(range))
+      range.overlaps(run) && !anchors.exists(_.encloses(range))
     }
 
   // The anchors in the order `order` puts them in: one for a kept range,
@@ -276,7 +276,11 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
       )
   }
 
-  // The index of the first token starting at or after `offset`.
+  // The index of the first token starting at or after `offset`. It has to
+  // be the first: zero-width tokens, such as Scala 3's `Indent` and
+  // `Outdent`, start where the token beside them does, so one offset can
+  // have several. That is why this isn't the standard library's `search`,
+  // which finds any of them.
   private def firstTokenFrom(offset: Int): Int = {
     @tailrec def search(low: Int, high: Int): Int =
       if (low >= high) low
