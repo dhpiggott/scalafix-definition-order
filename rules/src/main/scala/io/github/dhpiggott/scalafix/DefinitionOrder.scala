@@ -20,10 +20,12 @@ import scalafix.v1.*
 //     immediately above the first item that needs it, except that a subtype
 //     goes below the type it extends, even where that type names it.
 //   - Roots, which nothing in the scope uses, come public, then protected,
-//     then private, and then by name; so does anything a cycle leaves
-//     undecided.
+//     then private, and then by name, an anonymous given by the one the
+//     compiler gives it; so does anything a cycle leaves undecided.
 //   - A class, trait or enum body puts its declarations (abstract members)
 //     first, then its fields (strict vals and vars), then everything else.
+//   - An enum's cases stay where they are written, since their ordinals
+//     follow that order, and the rest of its body goes below them.
 //
 // The rule rewrites a scope that is out of order, so `scalafixAll` fixes it
 // and `scalafixAll --check` fails on it. A comment directly above a definition
@@ -41,7 +43,8 @@ import scalafix.v1.*
 //
 //   - `Scopes`: the scopes of a file and the items they're ordered as, read
 //     from the tree alone.
-//   - `Synthetics`: the uses the compiler fills in, read from SemanticDB.
+//   - `Synthetics`: what the compiler fills in, read from SemanticDB: the
+//     uses it inserts, and the names it gives anonymous givens.
 //   - `CanonicalOrder` and `Walk`: the order each scope's items go in.
 //   - `SourceText`: the file as text, meaning where each definition and its
 //     comments start and end, what mustn't be edited, and whether a scope

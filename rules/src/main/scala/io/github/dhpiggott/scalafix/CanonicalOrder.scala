@@ -143,12 +143,7 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
             written
               .sortBy(stat => if (stat.isInstanceOf[Defn.Object]) 1 else 0)
         val names = group.flatMap { case (member, _) => member.names }
-        val symbols = group.flatMap { case (member, _) =>
-          member.names.flatMap { name =>
-            if (isClassLike(member.stat)) withCompanion(name.symbol)
-            else List(name.symbol)
-          }
-        }
+        val symbols = group.flatMap { case (member, _) => member.symbols }
         // An item is sorted as one, so its key comes from one stat: the
         // class over its companion, or a kept range's first definition.
         // Whatever applies to any part applies to the whole item: being a
@@ -159,7 +154,7 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
           kept = kept,
           key = SortKey(
             visibility = visibilityOf(lead),
-            name = names.head.value,
+            name = names.head,
             source = source.text.substring(lead.pos.start, lead.pos.end)
           ),
           isType = stats.exists(isType),
@@ -181,17 +176,11 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
     val kept = source.keptRangeOf(member.stat)
     (kept, caseRuns.get(member.stat.pos.start)) match {
       case (Some(range), _)    => Group.Kept(range)
-      case (None, _) if pairs  => Group.Companions(member.names.head.value)
+      case (None, _) if pairs  => Group.Companions(member.names.head)
       case (None, Some(start)) => Group.EnumCases(start)
       case (None, None)        => Group.Alone(index)
     }
   }
-
-  // A class, trait or enum with no companion written out still has one in
-  // SemanticDB, and it is what `Type(...)` and `Type.Case` resolve to. A
-  // type alias has none, and an object of the same name is its own item.
-  private def withCompanion(symbol: Symbol): List[Symbol] =
-    List(symbol, Symbol(symbol.value.stripSuffix("#") + "."))
 
   // The other items an item uses, in the order its body first mentions
   // them once the scopes nested in it are in order (see `settledKey`); and,
@@ -342,11 +331,11 @@ private[scalafix] object CanonicalOrder {
     // A class, trait or enum and its companion object, which share a name.
     final case class Companions(name: String) extends Group
 
-    // Every definition in one kept range, which keeps its written order.
-    final case class Kept(range: Span) extends Group
-
     // One run of enum cases, by where its first case starts.
     final case class EnumCases(start: Int) extends Group
+
+    // Every definition in one kept range, which keeps its written order.
+    final case class Kept(range: Span) extends Group
   }
 
   // `executes` is false where the item is only named as a type, which runs

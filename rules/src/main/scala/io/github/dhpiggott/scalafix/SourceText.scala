@@ -169,7 +169,7 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
   // last's, taking in whatever is written between them.
   private def wholeBlockOf(item: Item): Option[Span] =
     item.kept match {
-      case Some(range)               => Some(keptBlockOf(item, range))
+      case Some(range)              => Some(keptBlockOf(item, range))
       case None if item.isEnumCases =>
         Some(Span(blockOf(item.stats.head).start, blockOf(item.stats.last).end))
       case None => None
