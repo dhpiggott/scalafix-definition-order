@@ -27,8 +27,11 @@ echo 'rules = [DefinitionOrder]' > .scalafix.conf
 # `set every` reaches projects that turn SemanticDB off themselves. Every sbt
 # run with a `set` in it is one `;`-separated argument, here and above,
 # because under sbt 2 a `set` given as its own argument also swallows the
-# arguments after it.
-semanticdb="set every semanticdbEnabled := true"
+# arguments after it. sbt 2 puts each project's jar, not its classes
+# directory, on the classpath scalafix searches, and leaves the SemanticDB
+# files out of that jar, so scalafix finds none ("SemanticDB not found")
+# unless they're put in it.
+semanticdb="set every semanticdbEnabled := true; set every semanticdbIncludeInJar := true"
 rule="set ThisBuild / scalafixDependencies += \"io.github.dhpiggott\" %% \"scalafix-definition-order\" % \"$version\""
 
 # Whether the project compiles as cloned, under this JDK and with SemanticDB
@@ -40,9 +43,14 @@ sbt --batch --no-colors "$semanticdb; Test/compile" 2>&1 | tail -40
 baseline=${PIPESTATUS[0]}
 echo "::endgroup::"
 
+# sbt 2 colours its output even with --no-colors on GitHub's runners, so the
+# log is stripped of escape codes before anything below greps it for lines
+# that start with `[error]`.
 echo "::group::scalafixAll"
-sbt --batch --no-colors "$semanticdb; $rule; scalafixAll" 2>&1 | tee "$here/scalafix.log"
+sbt --batch --no-colors "$semanticdb; $rule; scalafixAll" 2>&1 |
+  tee "$here/scalafix-raw.log"
 fixed=${PIPESTATUS[0]}
+sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' "$here/scalafix-raw.log" > "$here/scalafix.log"
 echo "::endgroup::"
 
 # scalafixAll fails whenever the rule reports a scope it can't rewrite
