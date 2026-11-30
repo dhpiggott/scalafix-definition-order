@@ -43,11 +43,19 @@ sbt --batch --no-colors "$semanticdb; Test/compile" 2>&1 | tail -40
 baseline=${PIPESTATUS[0]}
 echo "::endgroup::"
 
+# One task at a time. A cross-built project's platforms share sources, and
+# when they run side by side, scalafix on one platform can read a file while
+# another rewrites it, and then fails on it with an UnexpectedError rather
+# than the StaleSemanticdbError tolerated below (as ox's local.scala and
+# ChannelClosed.scala did). Run one after another, the platforms after the
+# first find those files stale before they read them.
+serial="set Global / concurrentRestrictions += Tags.limitAll(1)"
+
 # sbt 2 colours its output even with --no-colors on GitHub's runners, so the
 # log is stripped of escape codes before anything below greps it for lines
 # that start with `[error]`.
 echo "::group::scalafixAll"
-sbt --batch --no-colors "$semanticdb; $rule; scalafixAll" 2>&1 |
+sbt --batch --no-colors "$semanticdb; $rule; $serial; scalafixAll" 2>&1 |
   tee "$here/scalafix-raw.log"
 fixed=${PIPESTATUS[0]}
 sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' "$here/scalafix-raw.log" > "$here/scalafix.log"
