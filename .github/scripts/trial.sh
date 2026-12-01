@@ -27,8 +27,11 @@ echo 'rules = [DefinitionOrder]' > .scalafix.conf
 # `set every` reaches projects that turn SemanticDB off themselves. Every sbt
 # run with a `set` in it is one `;`-separated argument, here and above,
 # because under sbt 2 a `set` given as its own argument also swallows the
-# arguments after it.
-semanticdb="set every semanticdbEnabled := true"
+# arguments after it. sbt 2 puts each project's jar, not its classes
+# directory, on the classpath scalafix searches, and leaves the SemanticDB
+# files out of that jar, so scalafix finds none ("SemanticDB not found")
+# unless they're put in it.
+semanticdb="set every semanticdbEnabled := true; set every semanticdbIncludeInJar := true"
 rule="set ThisBuild / scalafixDependencies += \"io.github.dhpiggott\" %% \"scalafix-definition-order\" % \"$version\""
 
 # Whether the project compiles as cloned, under this JDK and with SemanticDB
@@ -40,9 +43,25 @@ sbt --batch --no-colors "$semanticdb; Test/compile" 2>&1 | tail -40
 baseline=${PIPESTATUS[0]}
 echo "::endgroup::"
 
+# One task at a time. A cross-built project's platforms (ox's JVM and Native,
+# say) compile the same shared source files, and each keeps its own SemanticDB
+# for them, which records a hash of the text it was made from. Run side by
+# side, scalafix on one platform can read a shared file halfway through
+# another platform rewriting it, and fail with an UnexpectedError (as ox's
+# local.scala and ChannelClosed.scala did). Run one after another, the first
+# platform rewrites the file and finishes; the next finds the text no longer
+# matches its SemanticDB's hash, so it skips the file with a
+# StaleSemanticdbError, which is harmless here and tolerated below.
+serial="set Global / concurrentRestrictions += Tags.limitAll(1)"
+
+# sbt 2 colours its output even with --no-colors on GitHub's runners, so the
+# log is stripped of escape codes before anything below greps it for lines
+# that start with `[error]`.
 echo "::group::scalafixAll"
-sbt --batch --no-colors "$semanticdb; $rule; scalafixAll" 2>&1 | tee "$here/scalafix.log"
+sbt --batch --no-colors "$semanticdb; $rule; $serial; scalafixAll" 2>&1 |
+  tee "$here/scalafix-raw.log"
 fixed=${PIPESTATUS[0]}
+sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' "$here/scalafix-raw.log" > "$here/scalafix.log"
 echo "::endgroup::"
 
 # scalafixAll fails whenever the rule reports a scope it can't rewrite
