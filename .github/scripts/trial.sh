@@ -43,12 +43,15 @@ sbt --batch --no-colors "$semanticdb; Test/compile" 2>&1 | tail -40
 baseline=${PIPESTATUS[0]}
 echo "::endgroup::"
 
-# One task at a time. A cross-built project's platforms share sources, and
-# when they run side by side, scalafix on one platform can read a file while
-# another rewrites it, and then fails on it with an UnexpectedError rather
-# than the StaleSemanticdbError tolerated below (as ox's local.scala and
-# ChannelClosed.scala did). Run one after another, the platforms after the
-# first find those files stale before they read them.
+# One task at a time. A cross-built project's platforms (ox's JVM and Native,
+# say) compile the same shared source files, and each keeps its own SemanticDB
+# for them, which records a hash of the text it was made from. Run side by
+# side, scalafix on one platform can read a shared file halfway through
+# another platform rewriting it, and fail with an UnexpectedError (as ox's
+# local.scala and ChannelClosed.scala did). Run one after another, the first
+# platform rewrites the file and finishes; the next finds the text no longer
+# matches its SemanticDB's hash, so it skips the file with a
+# StaleSemanticdbError, which is harmless here and tolerated below.
 serial="set Global / concurrentRestrictions += Tags.limitAll(1)"
 
 # sbt 2 colours its output even with --no-colors on GitHub's runners, so the
