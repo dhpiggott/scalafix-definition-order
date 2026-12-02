@@ -17,7 +17,11 @@ inThisBuild(
     // 0.x releases may break their API in any minor version, and from 1.0
     // only in a major one, which is what lets sbt tell a consumer whether two
     // versions it is asked to evict between are compatible.
-    versionScheme := Some("early-semver")
+    versionScheme := Some("early-semver"),
+    // Compile against declared dependencies only (and the Scala library), so
+    // code that uses a library only reachable through another one fails to
+    // compile until it is declared. Runtime classpaths are unaffected.
+    dependencyMode := DependencyMode.Direct
   )
 )
 
@@ -48,6 +52,28 @@ lazy val scala3Syntax =
 
 lazy val scalafixVersion = _root_.scalafix.sbt.BuildInfo.scalafixVersion
 
+lazy val scalametaVersion = _root_.scalafix.sbt.BuildInfo.scalametaVersion
+
+// What the rule compiles against. scalafix-core brings in scalameta and
+// metaconfig, but the rule uses both directly, and the build compiles against
+// declared dependencies only (see `dependencyMode`), so they are named here.
+lazy val ruleDependencies = Seq(
+  "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+  "org.scalameta" %% "scalameta" % scalametaVersion,
+  "org.scalameta" %% "common" % scalametaVersion,
+  "org.scalameta" %% "common2" % scalametaVersion,
+  "org.scalameta" %% "trees2" % scalametaVersion,
+  "org.scalameta" %% "trees" % scalametaVersion,
+  "org.scalameta" %% "parsers" % scalametaVersion,
+  "org.scalameta" %% "io" % scalametaVersion,
+  "org.scalameta" %% "metaconfig-core" % "0.18.7",
+  "org.scalameta" %% "metaconfig-typesafe-config" % "0.18.7",
+  "org.scalameta" %% "metaconfig-pprint" % "0.18.7",
+  "com.lihaoyi" %% "fansi" % "0.5.1",
+  "com.lihaoyi" %% "sourcecode" % "0.4.4",
+  "org.scala-lang.modules" %% "scala-collection-compat" % "2.14.0"
+)
+
 // Nothing to publish or check at the root, which only aggregates.
 lazy val root = project
   .in(file("."))
@@ -61,7 +87,7 @@ lazy val rules = project
   .settings(
     moduleName := "scalafix-definition-order",
     crossScalaVersions := List(scala213, scala212),
-    libraryDependencies += "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+    libraryDependencies ++= ruleDependencies,
     scalacOptions ++= scala3Syntax
   )
 
@@ -97,6 +123,8 @@ lazy val tests = project
     libraryDependencies +=
       ("ch.epfl.scala" % "scalafix-testkit" % scalafixVersion % Test)
         .cross(CrossVersion.full),
+    libraryDependencies ++= (ruleDependencies :+
+      "org.scalatest" %% "scalatest-funsuite" % "3.2.20").map(_ % Test),
     scalafixTestkitOutputSourceDirectories :=
       (output / Compile / unmanagedSourceDirectories).value,
     scalafixTestkitInputSourceDirectories :=
@@ -124,7 +152,7 @@ lazy val dogfood = project
   .settings(
     publish / skip := true,
     semanticdbEnabled := true,
-    libraryDependencies += "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+    libraryDependencies ++= ruleDependencies,
     scalacOptions ++= scala3Syntax,
     Compile / unmanagedSourceDirectories :=
       (rules / Compile / unmanagedSourceDirectories).value
