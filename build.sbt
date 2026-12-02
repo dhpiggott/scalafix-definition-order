@@ -54,21 +54,35 @@ lazy val scalafixVersion = _root_.scalafix.sbt.BuildInfo.scalafixVersion
 
 lazy val scalametaVersion = _root_.scalafix.sbt.BuildInfo.scalametaVersion
 
-// What the rule compiles against. scalafix-core brings in scalameta and
-// metaconfig, but the rule uses both directly, and the build compiles against
-// declared dependencies only (see `dependencyMode`), so they are named here.
-lazy val ruleDependencies = Seq(
-  "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+// The versions scalafix-core depends on.
+lazy val metaconfigVersion = "0.18.7"
+
+lazy val scalatestVersion = "3.2.20"
+
+// The build compiles each project against its declared dependencies only
+// (see `dependencyMode`), so the rule declares what scalac needs to compile
+// it, not just scalafix-core. scalac needs every library that defines a type
+// the rule's code reaches, which for scalameta is each module that its
+// `scala.meta` package object draws types from, and on 2.12 metaconfig's
+// `deriveSurface` macro also needs the libraries it runs with. scalafix-core
+// already depends on all of them, so they are Provided: on the compile
+// classpath, but not in the published POM, which still names scalafix-core
+// alone and so can't pin a version that a newer scalafix moves past.
+lazy val ruleDependencies =
+  ("ch.epfl.scala" %% "scalafix-core" % scalafixVersion) +:
+    ruleCompileDependencies.map(_ % Provided)
+
+lazy val ruleCompileDependencies = Seq(
   "org.scalameta" %% "scalameta" % scalametaVersion,
   "org.scalameta" %% "common" % scalametaVersion,
   "org.scalameta" %% "common2" % scalametaVersion,
-  "org.scalameta" %% "trees2" % scalametaVersion,
   "org.scalameta" %% "trees" % scalametaVersion,
+  "org.scalameta" %% "trees2" % scalametaVersion,
   "org.scalameta" %% "parsers" % scalametaVersion,
   "org.scalameta" %% "io" % scalametaVersion,
-  "org.scalameta" %% "metaconfig-core" % "0.18.7",
-  "org.scalameta" %% "metaconfig-typesafe-config" % "0.18.7",
-  "org.scalameta" %% "metaconfig-pprint" % "0.18.7",
+  "org.scalameta" %% "metaconfig-core" % metaconfigVersion,
+  "org.scalameta" %% "metaconfig-typesafe-config" % metaconfigVersion,
+  "org.scalameta" %% "metaconfig-pprint" % metaconfigVersion,
   "com.lihaoyi" %% "fansi" % "0.5.1",
   "com.lihaoyi" %% "sourcecode" % "0.4.4",
   "org.scala-lang.modules" %% "scala-collection-compat" % "2.14.0"
@@ -123,8 +137,14 @@ lazy val tests = project
     libraryDependencies +=
       ("ch.epfl.scala" % "scalafix-testkit" % scalafixVersion % Test)
         .cross(CrossVersion.full),
-    libraryDependencies ++= (ruleDependencies :+
-      "org.scalatest" %% "scalatest-funsuite" % "3.2.20").map(_ % Test),
+    // The suites use metaconfig, and scalatest through the testkit.
+    libraryDependencies ++= (ruleCompileDependencies ++ Seq(
+      "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+      "org.scalatest" %% "scalatest-funsuite" % scalatestVersion,
+      "org.scalatest" %% "scalatest-core" % scalatestVersion,
+      "org.scalatest" % "scalatest-compatible" % scalatestVersion,
+      "org.scalactic" %% "scalactic" % scalatestVersion
+    )).map(_ % Test),
     scalafixTestkitOutputSourceDirectories :=
       (output / Compile / unmanagedSourceDirectories).value,
     scalafixTestkitInputSourceDirectories :=

@@ -15,6 +15,13 @@ when working on the rule itself.
   through, because what did download stays cached. The workflows all take
   their JDK from `.java-version`. It only affects the build: scalac emits Java
   8 bytecode either way, so the published rule loads on any JDK from 8 up.
+- The build sets `dependencyMode := DependencyMode.Direct`, so each project
+  compiles against its declared dependencies only. A "missing from the
+  classpath" or "not found" error after an import or a version bump usually
+  means a library needs declaring: `ruleCompileDependencies` for the rule
+  (Provided, so the published POM still names only scalafix-core), the
+  `tests` list for the suites. Those versions track what scalafix-core and
+  scalafix-testkit depend on, so move them with a scalafix bump.
 - Every behaviour change comes with a fixture: an input headed
   `rule = DefinitionOrder`, plus an output of the same name unless the rule must
   leave the input unchanged, in which case its `// assert: DefinitionOrder`
