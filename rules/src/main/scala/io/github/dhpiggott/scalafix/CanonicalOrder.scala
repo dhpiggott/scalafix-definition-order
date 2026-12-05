@@ -39,7 +39,7 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
     }
 
   private def orderOf(scope: Scope, members: List[Member]): Ordered = {
-    val items = itemsOf(members)
+    val items = itemsOf(scope, members)
     // The item that defines each symbol in the scope. A use in a body is a
     // name with a symbol, and this is how it becomes a use of an item (see
     // `ownerIn`, which also finds the item for a member nested inside one).
@@ -52,17 +52,24 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
     // The walk runs in phases, each placing all of its items before the next
     // starts. A class, trait or enum body has three: its declarations, its
     // fields, then the rest, which is how its declarations and fields come
-    // first. Any other scope has one.
+    // first. An enum's cases come before all three, as its contract does in
+    // a trait. Any other scope has one.
     val phaseOf = items.map { item =>
       if (!scope.classBody) 0
-      else if (item.isDeclaration) 0
-      else if (item.isStrict) 1
-      else 2
+      else if (item.isEnumCases) 0
+      else if (item.isDeclaration) 1
+      else if (item.isStrict) 2
+      else 3
     }
     // An item in an earlier phase comes first whatever uses it, so it isn't
-    // placed below a user in a later one.
+    // placed below a user in a later one. Nor does one run of enum cases use
+    // another: the runs keep their written order, which their ordinals
+    // follow, so a case that names an earlier one doesn't put it below.
     val uses = items.indices.toVector.map { user =>
-      mentions(user).used.filterNot(used => phaseOf(used) < phaseOf(user))
+      mentions(user).used.filterNot { used =>
+        phaseOf(used) < phaseOf(user) ||
+        (items(user).isEnumCases && items(used).isEnumCases)
+      }
     }
     // A type's subtypes in the scope, which go below it even where it names
     // them, as a sealed type's body often does: a hierarchy reads from the
@@ -100,12 +107,16 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
     }
     // The walk starts from every root (ready, and not waiting to be pulled
     // above something) in key order, then places whatever it didn't reach.
+    // Runs of enum cases, which use none of each other, are all roots of
+    // their phase, and go in their written order, which is the order of
+    // their ids.
     phases.foreach { phase =>
       val ids = phase.toSet
-      phase
-        .filter(id => walk.isReady(id) && !walk.isPulled(id))
-        .sortBy(items(_).key)
-        .foreach(walk.visit(_, ids))
+      val roots = phase.filter(id => walk.isReady(id) && !walk.isPulled(id))
+      val sorted =
+        if (roots.forall(items(_).isEnumCases)) roots.sorted
+        else roots.sortBy(items(_).key)
+      sorted.foreach(walk.visit(_, ids))
       walk.finish(ids)
     }
     Ordered(items, walk.order)
@@ -113,9 +124,10 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
 
   // Members grouped into items (see `Group`). Items come in the order their
   // first member was written, and a class goes before its companion.
-  private def itemsOf(members: List[Member]): Vector[Item] =
+  private def itemsOf(scope: Scope, members: List[Member]): Vector[Item] = {
+    val caseRuns = enumCaseRuns(scope.stats)
     members.zipWithIndex
-      .groupBy { case (member, index) => groupOf(member, index) }
+      .groupBy { case (member, index) => groupOf(member, index, caseRuns) }
       .values
       .toVector
       .sortBy(group => group.map { case (_, index) => index }.min)
@@ -131,12 +143,7 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
             written
               .sortBy(stat => if (stat.isInstanceOf[Defn.Object]) 1 else 0)
         val names = group.flatMap { case (member, _) => member.names }
-        val symbols = group.flatMap { case (member, _) =>
-          member.names.flatMap { name =>
-            if (isClassLike(member.stat)) withCompanion(name.symbol)
-            else List(name.symbol)
-          }
-        }
+        val symbols = group.flatMap { case (member, _) => member.symbols }
         // An item is sorted as one, so its key comes from one stat: the
         // class over its companion, or a kept range's first definition.
         // Whatever applies to any part applies to the whole item: being a
@@ -147,31 +154,33 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
           kept = kept,
           key = SortKey(
             visibility = visibilityOf(lead),
-            name = names.head.value,
+            name = names.head,
             source = source.text.substring(lead.pos.start, lead.pos.end)
           ),
           isType = stats.exists(isType),
           isDeclaration = stats.forall(isDeclaration),
           isStrict = stats.exists(isStrict),
+          isEnumCases = stats.forall(isEnumCase),
           symbols = symbols.toSet
         )
       }
-
-  private def groupOf(member: Member, index: Int): Group = {
-    val pairs =
-      isClassLike(member.stat) || member.stat.isInstanceOf[Defn.Object]
-    source.keptRangeOf(member.stat) match {
-      case Some(range)   => Group.Kept(range)
-      case None if pairs => Group.Companions(member.names.head.value)
-      case None          => Group.Alone(index)
-    }
   }
 
-  // A class, trait or enum with no companion written out still has one in
-  // SemanticDB, and it is what `Type(...)` and `Type.Case` resolve to. A
-  // type alias has none, and an object of the same name is its own item.
-  private def withCompanion(symbol: Symbol): List[Symbol] =
-    List(symbol, Symbol(symbol.value.stripSuffix("#") + "."))
+  private def groupOf(
+      member: Member,
+      index: Int,
+      caseRuns: Map[Int, Int]
+  ): Group = {
+    val pairs =
+      isClassLike(member.stat) || member.stat.isInstanceOf[Defn.Object]
+    val kept = source.keptRangeOf(member.stat)
+    (kept, caseRuns.get(member.stat.pos.start)) match {
+      case (Some(range), _)    => Group.Kept(range)
+      case (None, _) if pairs  => Group.Companions(member.names.head)
+      case (None, Some(start)) => Group.EnumCases(start)
+      case (None, None)        => Group.Alone(index)
+    }
+  }
 
   // The other items an item uses, in the order its body first mentions
   // them once the scopes nested in it are in order (see `settledKey`); and,
@@ -321,6 +330,9 @@ private[scalafix] object CanonicalOrder {
 
     // A class, trait or enum and its companion object, which share a name.
     final case class Companions(name: String) extends Group
+
+    // One run of enum cases, by where its first case starts.
+    final case class EnumCases(start: Int) extends Group
 
     // Every definition in one kept range, which keeps its written order.
     final case class Kept(range: Span) extends Group

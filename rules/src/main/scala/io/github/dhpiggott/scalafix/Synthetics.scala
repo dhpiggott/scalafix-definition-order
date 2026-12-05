@@ -1,8 +1,127 @@
 package io.github.dhpiggott.scalafix
 
+import scala.meta.Defn
+import scala.meta.Pkg
+import scala.meta.Stat
+import scala.meta.Template
+import scala.meta.Term
+
+import io.github.dhpiggott.scalafix.Scopes.*
 import scalafix.v1.*
 
+// What the compiler fills in that the source doesn't spell out, read from
+// SemanticDB: uses it inserts, and the names it gives anonymous givens.
 private[scalafix] object Synthetics {
+
+  // The name the compiler gives an anonymous given, such as
+  // `given_Show_Int` for `given Show[Int] with ...`, and the symbols that
+  // carry it: one, or for a given with parameters and a body, a class and
+  // the method that makes one, which share the name.
+  final case class GivenName(value: String, symbols: List[Symbol])
+
+  // The names of a scope's anonymous givens. They're what an anonymous
+  // given is ordered by, and their symbols are how a use of one, which is
+  // always inserted (see `inferredUses`), is traced to it. The latest
+  // release of every Scala 3 minor version from 3.0 to 3.10 gives the same
+  // names, so the order doesn't change with the compiler.
+  //
+  // SemanticDB records an anonymous given's symbol, but from Scala 3.1 not
+  // where it's defined: no occurrence points from the given to its symbol.
+  // So the givens are matched to the symbols by order instead. The scope's
+  // owner (the object, class, trait or enum whose body it is, or a file's
+  // top-level definitions) declares its members in the order they're
+  // written, and its anonymous givens are the ones named `given_...` that no
+  // written name defines (`named`). If there are as many of those as there
+  // are anonymous givens in the scope, the nth is the nth's name; if not,
+  // or the owner can't be found, none has one.
+  def givenNamesIn(stats: List[Stat], named: Set[Symbol])(implicit
+      doc: SemanticDocument
+  ): Map[Stat, GivenName] = {
+    val givens = stats.filter(isAnonymousGiven)
+    val names = ownerOf(stats).toList.flatMap(givenDeclarations(_, named))
+    val matched = givens.zip(names)
+    val lineUp = givens.size == names.size && matched.forall {
+      case (stat, name) => membersBelongTo(stat, name)
+    }
+    if (lineUp) matched.toMap else Map.empty
+  }
+
+  // The symbol that declares a scope's members: the object, class, trait or
+  // enum whose body it is, or, for a file's top level, the object Scala 3
+  // puts top-level terms in, named after the file (`Givens$package` for
+  // `Givens.scala`). A top-level term's symbol belongs to that object, and
+  // a type's to the package.
+  private def ownerOf(stats: List[Stat])(implicit
+      doc: SemanticDocument
+  ): Option[Symbol] =
+    stats.headOption.flatMap(_.parent).flatMap {
+      case body: Template.Body =>
+        body.parent.flatMap(_.parent).collect {
+          case defn: Defn.Object => defn.name.symbol
+          case defn: Defn.Class  => defn.name.symbol
+          case defn: Defn.Trait  => defn.name.symbol
+          case defn: Defn.Enum   => defn.name.symbol
+          case defn: Pkg.Object  => defn.name.symbol
+        }
+      case parent =>
+        val pkg = parent match {
+          case body: Pkg.Body =>
+            body.parent.collect { case pkg: Pkg => pkg.ref }.map {
+              case name: Term.Name     => name.symbol
+              case select: Term.Select => select.name.symbol
+              case other               => other.symbol
+            }
+          case _ => Some(Symbol.EmptyPackage)
+        }
+        val file = DefinitionOrder.pathOf(doc).split('/').last
+        // `$` on its own, so the lint doesn't take it for an interpolation.
+        val name = file.stripSuffix(".scala") + '$' + "package"
+        val escaped =
+          if (isIdentifier(name)) name else "`" + name + "`"
+        pkg
+          .map(pkg => Symbol(pkg.value + escaped + "."))
+          .filter(_.info.isDefined)
+    }
+
+  // Whether a name can be written in a symbol as it is, or has to be put in
+  // backticks: SemanticDB's rule is Java's.
+  private def isIdentifier(name: String): Boolean =
+    name.nonEmpty && Character.isJavaIdentifierStart(name.head) &&
+      name.tail.forall(Character.isJavaIdentifierPart)
+
+  // The names of the anonymous givens `owner` declares, in the order
+  // they're written. A given with parameters and a body declares a class
+  // and the method that makes one, which share its name.
+  private def givenDeclarations(owner: Symbol, named: Set[Symbol])(implicit
+      doc: SemanticDocument
+  ): List[GivenName] = {
+    val declarations = owner.info.map(_.signature).toList.flatMap {
+      case signature: ClassSignature => signature.declarations
+      case _                         => Nil
+    }
+    val synthesised = declarations.filter { info =>
+      info.displayName.startsWith("given_") && !named(info.symbol)
+    }
+    synthesised.map(_.displayName).distinct.map { name =>
+      GivenName(name, synthesised.filter(_.displayName == name).map(_.symbol))
+    }
+  }
+
+  // Whether every member of a given's body that the source names belongs
+  // to one of the symbols it's matched with, as a check that the match is
+  // right. A given with no body, or none the source names, has nothing to
+  // check.
+  private def membersBelongTo(stat: Stat, name: GivenName)(implicit
+      doc: SemanticDocument
+  ): Boolean = stat match {
+    case defn: Defn.Given =>
+      defn.templ.body.stats
+        .flatMap(namedMember)
+        .flatMap(_.symbols)
+        .filterNot(_.isNone)
+        .forall(symbol => name.symbols.contains(symbol.owner))
+    case _ => true
+  }
 
   final case class Occurrence(offset: Int, symbol: Symbol)
 
