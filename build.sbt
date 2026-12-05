@@ -33,7 +33,7 @@ lazy val scala212 = _root_.scalafix.sbt.BuildInfo.scala212
 
 lazy val scala213 = _root_.scalafix.sbt.BuildInfo.scala213
 
-lazy val scala3 = "3.10.0"
+lazy val scala3 = "3.10.1"
 
 // Lets the Scala 2.13 sources use what Scala 3 syntax 2.13 accepts, such as
 // `import a.*` and `import a.{b as c}`. Scala 3 itself rejects the flag, so
