@@ -133,12 +133,11 @@ lazy val tests = project
     publish / skip := true,
     // The testkit is built against the compiler itself, so it's published once
     // per full Scala version (scalafix-testkit_2.13.18) rather than per binary
-    // version (_2.13), and has to be asked for that way.
-    libraryDependencies +=
-      ("ch.epfl.scala" % "scalafix-testkit" % scalafixVersion % Test)
-        .cross(CrossVersion.full),
-    // The suites use metaconfig, and scalatest through the testkit.
+    // version (_2.13), and has to be asked for that way. The suites also use
+    // metaconfig, and scalatest through the testkit, so those are declared too.
     libraryDependencies ++= (ruleCompileDependencies ++ Seq(
+      ("ch.epfl.scala" % "scalafix-testkit" % scalafixVersion)
+        .cross(CrossVersion.full),
       "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
       "org.scalatest" %% "scalatest-funsuite" % scalatestVersion,
       "org.scalatest" %% "scalatest-core" % scalatestVersion,
