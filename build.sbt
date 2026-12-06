@@ -47,7 +47,7 @@ lazy val scalafixVersion = _root_.scalafix.sbt.BuildInfo.scalafixVersion
 lazy val scalametaVersion = _root_.scalafix.sbt.BuildInfo.scalametaVersion
 
 // The versions scalafix-core depends on.
-lazy val metaconfigVersion = "0.18.7"
+lazy val metaconfigVersion = "0.18.8"
 
 lazy val scalatestVersion = "3.2.20"
 
