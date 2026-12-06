@@ -25,14 +25,6 @@ inThisBuild(
   )
 )
 
-// sbt-ci-release brings in sbt-git, which defines these for every project,
-// but only sbt-git itself reads them, so sbt's check for unused keys flags
-// each one on every load.
-Global / excludeLintKeys ++= Set(
-  git.gitDescribedVersion,
-  git.gitUncommittedChanges
-)
-
 lazy val scala212 = _root_.scalafix.sbt.BuildInfo.scala212
 
 lazy val scala213 = _root_.scalafix.sbt.BuildInfo.scala213
