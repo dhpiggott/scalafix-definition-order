@@ -29,7 +29,7 @@ lazy val scala212 = _root_.scalafix.sbt.BuildInfo.scala212
 
 lazy val scala213 = _root_.scalafix.sbt.BuildInfo.scala213
 
-lazy val scala3 = "3.10.0"
+lazy val scala3 = "3.10.1"
 
 // Lets the Scala 2.13 sources use what Scala 3 syntax 2.13 accepts, such as
 // `import a.*` and `import a.{b as c}`. Scala 3 itself rejects the flag, so
@@ -47,7 +47,7 @@ lazy val scalafixVersion = _root_.scalafix.sbt.BuildInfo.scalafixVersion
 lazy val scalametaVersion = _root_.scalafix.sbt.BuildInfo.scalametaVersion
 
 // The versions scalafix-core depends on.
-lazy val metaconfigVersion = "0.18.7"
+lazy val metaconfigVersion = "0.18.8"
 
 lazy val scalatestVersion = "3.2.20"
 
@@ -76,7 +76,7 @@ lazy val ruleCompileDependencies = Seq(
   "org.scalameta" %% "metaconfig-typesafe-config" % metaconfigVersion,
   "org.scalameta" %% "metaconfig-pprint" % metaconfigVersion,
   "com.lihaoyi" %% "fansi" % "0.5.1",
-  "com.lihaoyi" %% "sourcecode" % "0.4.4",
+  "com.lihaoyi" %% "sourcecode" % "0.4.6",
   "org.scala-lang.modules" %% "scala-collection-compat" % "2.14.0"
 )
 
@@ -107,6 +107,9 @@ lazy val input = project
   .settings(
     scalaVersion := scala3,
     semanticdbEnabled := true,
+    // From sbt 2.1 a project's classpath holds its jar rather than its classes
+    // directory, so the SemanticDB the testkit reads has to be in the jar.
+    semanticdbIncludeInJar := true,
     scalacOptions ~= (_.filterNot(Set("-Werror", "-Xfatal-warnings"))),
     publish / skip := true
   )
@@ -163,6 +166,8 @@ lazy val dogfood = project
   .settings(
     publish / skip := true,
     semanticdbEnabled := true,
+    // As for input: under sbt 2.1 scalafix finds the SemanticDB in the jar.
+    semanticdbIncludeInJar := true,
     libraryDependencies ++= ruleDependencies,
     scalacOptions ++= scala3Syntax,
     Compile / unmanagedSourceDirectories :=
