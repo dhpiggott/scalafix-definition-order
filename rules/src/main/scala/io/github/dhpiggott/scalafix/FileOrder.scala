@@ -56,11 +56,11 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
         report(Position.Range(doc.input, span.start, span.end), message)
         None
       case None =>
-        // An anchor (a kept range, or a definition holding a suppression) never
-        // moves, so the rest of the run is rewritten around it. The anchors
-        // split the run's text into segments (before the first, between each
-        // pair, after the last), and split the canonical order into groups
-        // the same way. Both splits are at the same anchors, so each
+        // An anchor (a kept range, a run of enum cases, or a definition
+        // holding a suppression) never moves, so the rest of the run is
+        // rewritten around it. The anchors split the run's text into
+        // segments (before the first, between each pair, after the last),
+        // and split the canonical order into groups the same way. Both splits are at the same anchors, so each
         // segment has a group, and segment n is rewritten with group n's
         // definitions. Written a, K, b, c with the order b, K, c, a, the
         // segments hold [a] and [b, c], the groups are [b] and [c, a], and
@@ -75,14 +75,15 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
         }
         val groups = groupsOf(items, order)
         // The anchors' own bodies. A kept range, such as `Log`'s levels, is
-        // all suppressed, so there is nothing in it to edit. A definition
+        // all suppressed, and enum cases have no bodies to order, so there is
+        // nothing in either to edit. A definition
         // that holds a suppression, such as an object with a kept range
         // among the other definitions in its body, doesn't move, but those
         // other definitions are still ordered around the range inside it.
         val anchorEdits = anchors
           .flatMap(_.anchoredItem)
           .distinct
-          .filter(items(_).kept.isEmpty)
+          .filterNot(items(_).isAnchoredWhole)
           .flatMap(id => source.anchoredStats(items(id)))
           .flatMap(editsWithin)
         val last = segments.size - 1
@@ -108,8 +109,8 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
             else {
               // The run's first and last segments border text outside it,
               // which has its own spacing; every other segment sits between
-              // two kept ranges and needs a blank line on each side, or
-              // just one between them if it's left empty.
+              // two anchors and needs a blank line on each side, or just
+              // one between them if it's left empty.
               val body = stats.map(render).mkString(separator)
               val rendered =
                 if (body.isEmpty) {
@@ -126,8 +127,8 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
   private def report(position: Position, message: String): Unit =
     problems = Patch.lint(Misplaced(position, message)) :: problems
 
-  // The canonical order's definitions, cut at each anchor: a kept range,
-  // or a definition holding a suppression. A class or companion that holds
+  // The canonical order's definitions, cut at each anchor: a kept range, a
+  // run of enum cases, or a definition holding a suppression. A class or companion that holds
   // none still moves, and lands beside its other half, since the order puts
   // the two together: a class at the end of the group above its companion,
   // a companion at the start of the group below its class. Where both halves
@@ -142,7 +143,7 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
       order.foldLeft((List.empty[List[Stat]], List.empty[Stat])) {
         case ((groups, current), id) =>
           val item = items(id)
-          if (item.kept.isDefined) (current.reverse :: groups, Nil)
+          if (item.isAnchoredWhole) (current.reverse :: groups, Nil)
           else {
             val held = source.anchoredStats(item)
             item.stats.foldLeft((groups, current)) {
