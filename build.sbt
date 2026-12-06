@@ -76,7 +76,7 @@ lazy val ruleCompileDependencies = Seq(
   "org.scalameta" %% "metaconfig-typesafe-config" % metaconfigVersion,
   "org.scalameta" %% "metaconfig-pprint" % metaconfigVersion,
   "com.lihaoyi" %% "fansi" % "0.5.1",
-  "com.lihaoyi" %% "sourcecode" % "0.4.4",
+  "com.lihaoyi" %% "sourcecode" % "0.4.6",
   "org.scala-lang.modules" %% "scala-collection-compat" % "2.14.0"
 )
 
