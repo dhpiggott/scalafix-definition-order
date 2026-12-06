@@ -21,7 +21,7 @@ cd "$RUNNER_TEMP/target" || exit 1
 
 # sbt-scalafix is published for sbt 1 and sbt 2 alike, so the project keeps
 # whichever it uses.
-echo 'addSbtPlugin("ch.epfl.scala" % "sbt-scalafix" % "0.14.9")' >> project/plugins.sbt
+echo 'addSbtPlugin("ch.epfl.scala" % "sbt-scalafix" % "0.14.10")' >> project/plugins.sbt
 echo 'rules = [DefinitionOrder]' > .scalafix.conf
 
 # `set every` reaches projects that turn SemanticDB off themselves. Every sbt
