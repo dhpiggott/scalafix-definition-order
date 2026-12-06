@@ -107,6 +107,9 @@ lazy val input = project
   .settings(
     scalaVersion := scala3,
     semanticdbEnabled := true,
+    // From sbt 2.1 a project's classpath holds its jar rather than its classes
+    // directory, so the SemanticDB the testkit reads has to be in the jar.
+    semanticdbIncludeInJar := true,
     scalacOptions ~= (_.filterNot(Set("-Werror", "-Xfatal-warnings"))),
     publish / skip := true
   )
@@ -163,6 +166,8 @@ lazy val dogfood = project
   .settings(
     publish / skip := true,
     semanticdbEnabled := true,
+    // As for input: under sbt 2.1 scalafix finds the SemanticDB in the jar.
+    semanticdbIncludeInJar := true,
     libraryDependencies ++= ruleDependencies,
     scalacOptions ++= scala3Syntax,
     Compile / unmanagedSourceDirectories :=
