@@ -17,7 +17,11 @@ inThisBuild(
     // 0.x releases may break their API in any minor version, and from 1.0
     // only in a major one, which is what lets sbt tell a consumer whether two
     // versions it is asked to evict between are compatible.
-    versionScheme := Some("early-semver")
+    versionScheme := Some("early-semver"),
+    // Compile against declared dependencies only (and the Scala library), so
+    // code that uses a library only reachable through another one fails to
+    // compile until it is declared. Runtime classpaths are unaffected.
+    dependencyMode := DependencyMode.Direct
   )
 )
 
@@ -48,6 +52,42 @@ lazy val scala3Syntax =
 
 lazy val scalafixVersion = _root_.scalafix.sbt.BuildInfo.scalafixVersion
 
+lazy val scalametaVersion = _root_.scalafix.sbt.BuildInfo.scalametaVersion
+
+// The versions scalafix-core depends on.
+lazy val metaconfigVersion = "0.18.7"
+
+lazy val scalatestVersion = "3.2.20"
+
+// The build compiles each project against its declared dependencies only
+// (see `dependencyMode`), so the rule declares what scalac needs to compile
+// it, not just scalafix-core. scalac needs every library that defines a type
+// the rule's code reaches, which for scalameta is each module that its
+// `scala.meta` package object draws types from, and on 2.12 metaconfig's
+// `deriveSurface` macro also needs the libraries it runs with. scalafix-core
+// already depends on all of them, so they are Provided: on the compile
+// classpath, but not in the published POM, which still names scalafix-core
+// alone and so can't pin a version that a newer scalafix moves past.
+lazy val ruleDependencies =
+  ("ch.epfl.scala" %% "scalafix-core" % scalafixVersion) +:
+    ruleCompileDependencies.map(_ % Provided)
+
+lazy val ruleCompileDependencies = Seq(
+  "org.scalameta" %% "scalameta" % scalametaVersion,
+  "org.scalameta" %% "common" % scalametaVersion,
+  "org.scalameta" %% "common2" % scalametaVersion,
+  "org.scalameta" %% "trees" % scalametaVersion,
+  "org.scalameta" %% "trees2" % scalametaVersion,
+  "org.scalameta" %% "parsers" % scalametaVersion,
+  "org.scalameta" %% "io" % scalametaVersion,
+  "org.scalameta" %% "metaconfig-core" % metaconfigVersion,
+  "org.scalameta" %% "metaconfig-typesafe-config" % metaconfigVersion,
+  "org.scalameta" %% "metaconfig-pprint" % metaconfigVersion,
+  "com.lihaoyi" %% "fansi" % "0.5.1",
+  "com.lihaoyi" %% "sourcecode" % "0.4.4",
+  "org.scala-lang.modules" %% "scala-collection-compat" % "2.14.0"
+)
+
 // Nothing to publish or check at the root, which only aggregates.
 lazy val root = project
   .in(file("."))
@@ -61,7 +101,7 @@ lazy val rules = project
   .settings(
     moduleName := "scalafix-definition-order",
     crossScalaVersions := List(scala213, scala212),
-    libraryDependencies += "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+    libraryDependencies ++= ruleDependencies,
     scalacOptions ++= scala3Syntax
   )
 
@@ -93,10 +133,17 @@ lazy val tests = project
     publish / skip := true,
     // The testkit is built against the compiler itself, so it's published once
     // per full Scala version (scalafix-testkit_2.13.18) rather than per binary
-    // version (_2.13), and has to be asked for that way.
-    libraryDependencies +=
-      ("ch.epfl.scala" % "scalafix-testkit" % scalafixVersion % Test)
+    // version (_2.13), and has to be asked for that way. The suites also use
+    // metaconfig, and scalatest through the testkit, so those are declared too.
+    libraryDependencies ++= (ruleCompileDependencies ++ Seq(
+      ("ch.epfl.scala" % "scalafix-testkit" % scalafixVersion)
         .cross(CrossVersion.full),
+      "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+      "org.scalatest" %% "scalatest-funsuite" % scalatestVersion,
+      "org.scalatest" %% "scalatest-core" % scalatestVersion,
+      "org.scalatest" % "scalatest-compatible" % scalatestVersion,
+      "org.scalactic" %% "scalactic" % scalatestVersion
+    )).map(_ % Test),
     scalafixTestkitOutputSourceDirectories :=
       (output / Compile / unmanagedSourceDirectories).value,
     scalafixTestkitInputSourceDirectories :=
@@ -124,7 +171,7 @@ lazy val dogfood = project
   .settings(
     publish / skip := true,
     semanticdbEnabled := true,
-    libraryDependencies += "ch.epfl.scala" %% "scalafix-core" % scalafixVersion,
+    libraryDependencies ++= ruleDependencies,
     scalacOptions ++= scala3Syntax,
     Compile / unmanagedSourceDirectories :=
       (rules / Compile / unmanagedSourceDirectories).value
