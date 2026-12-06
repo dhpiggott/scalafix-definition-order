@@ -74,7 +74,9 @@ ran=$(grep -c 'Running scalafix on' "$here/scalafix.log")
 unexpected=$(grep -E '^\[error\] \([^)]*scalafix[^)]*\) ' "$here/scalafix.log" |
   grep -vE 'ScalafixFailed:( (StaleSemanticdbError|LinterError))+$')
 
-git diff --stat -- . ':!project' ':!.scalafix.conf' > "$here/stat.txt"
+# Wide enough that git never shortens a path to `...`, so the list can be
+# compared between runs.
+git diff --stat=1000 -- . ':!project' ':!.scalafix.conf' > "$here/stat.txt"
 git diff -- . ':!project' ':!.scalafix.conf' > "$here/diff.patch"
 
 echo "::group::compile after the rewrite"
@@ -102,8 +104,17 @@ echo "::endgroup::"
 echo "::group::diagnostics"
 grep -A3 'DefinitionOrder' "$here/scalafix.log" | head -200
 echo "::endgroup::"
+# Every changed file, in full: the diff below is cut short on a big project,
+# and this is what shows two runs changed the same files by the same amounts.
+echo "::group::changed files"
+cat "$here/stat.txt"
+echo "::endgroup::"
 echo "::group::diff"
 head -n 1500 "$here/diff.patch"
+lines=$(wc -l < "$here/diff.patch")
+if [[ $lines -gt 1500 ]]; then
+  echo "... first 1500 of $lines lines; the whole diff is in this job's artifact."
+fi
 echo "::endgroup::"
 
 # Fail the job if the rule didn't run, or if the rewrite broke a build that
