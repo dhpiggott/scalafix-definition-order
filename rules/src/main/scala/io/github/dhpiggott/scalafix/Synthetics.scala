@@ -25,15 +25,16 @@ private[scalafix] object Synthetics {
   // release of every Scala 3 minor version from 3.0 to 3.10 gives the same
   // names, so the order doesn't change with the compiler.
   //
-  // SemanticDB records an anonymous given's symbol, but from Scala 3.1 not
-  // where it's defined: no occurrence points from the given to its symbol.
-  // So the givens are matched to the symbols by order instead. The scope's
-  // owner (the object, class, trait or enum whose body it is, or a file's
-  // top-level definitions) declares its members in the order they're
-  // written, and its anonymous givens are the ones named `given_...` that no
-  // written name defines (`named`). If there are as many of those as there
-  // are anonymous givens in the scope, the nth is the nth's name; if not,
-  // or the owner can't be found, none has one.
+  // An anonymous given's name is invented by the compiler. From Scala 3.1,
+  // SemanticDB only records where a symbol is defined if its name is written
+  // there, so nothing points from the given to its symbol. So the givens are
+  // matched to the symbols by order instead. The scope's owner (the object,
+  // class, trait or enum whose body it is, or a file's top-level definitions)
+  // declares its members in the order they're written, and its anonymous
+  // givens are the ones named `given_...` that no written name defines
+  // (`named`). If there are as many of those as there are anonymous givens in
+  // the scope, the nth is the nth's name; if not, or the owner can't be found,
+  // none has one.
   def givenNamesIn(stats: List[Stat], named: Set[Symbol])(implicit
       doc: SemanticDocument
   ): Map[Stat, GivenName] = {
