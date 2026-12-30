@@ -60,8 +60,7 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
     // is, as a trait's abstract members say what the trait is. Any other
     // scope has one.
     val phaseOf = items.map { item =>
-      if (!scope.classBody) 0
-      else if (item.isEnumCases) 0
+      if (!scope.classBody || item.isEnumCases) 0
       else if (item.isDeclaration) 1
       else if (item.isStrict) 2
       else 3
@@ -102,11 +101,7 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
     val children = items.indices.toVector.map { user =>
       uses(user).filterNot(pulls(user).contains)
     }
-    // An item waits for all its users to be placed, except those in its own
-    // cycle, which would otherwise wait for each other for ever.
-    val waits = Walk.reverse(children).map(_.toSet)
-    val component = Walk.stronglyConnected(items.size, pulls, children)
-    val walk = new Walk(items, pulls, children, waits, component)
+    val walk = new Walk(items, pulls, children)
     val phases = phaseOf.distinct.sorted.map { phase =>
       items.indices.filter(phaseOf(_) == phase)
     }
@@ -119,7 +114,7 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
       val ids = phase.toSet
       val roots = phase.filter(id => walk.isReady(id) && !walk.isPulled(id))
       val sorted =
-        if (roots.forall(items(_).isEnumCases)) roots.sorted
+        if (roots.forall(items(_).isEnumCases)) roots
         else roots.sortBy(items(_).key)
       sorted.foreach(walk.visit(_, ids))
       walk.finish(ids)
@@ -135,12 +130,9 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
       .groupBy { case (member, index) => groupOf(member, index, caseRuns) }
       .values
       .toVector
-      .sortBy(group => group.map { case (_, index) => index }.min)
+      .sortBy(group => group.head._2)
       .map { group =>
-        val written =
-          group.sortBy { case (_, index) => index }.map { case (member, _) =>
-            member.stat
-          }
+        val written = group.map { case (member, _) => member.stat }
         val kept = source.keptRangeOf(written.head)
         val stats =
           if (kept.isDefined) written
@@ -204,16 +196,20 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
       stats.exists(covers(_, use.offset))
     }
     val kept = items(id).kept.isDefined
+    // Only the uses of other items are placed, each once: `sortBy` works its
+    // key out again for every comparison.
     val mentioned = (named ++ inferred)
-      .sortBy { occurrence =>
-        if (kept) List(Place.AsWritten(occurrence.offset))
-        else settledKey(stats, occurrence.offset)
-      }
       .flatMap { occurrence =>
         val executes = !occurrence.symbol.value.endsWith("#")
-        ownerIn(owners, occurrence.symbol).map(Mention(_, executes))
+        ownerIn(owners, occurrence.symbol).filter(_ != id).map { item =>
+          val place =
+            if (kept) List(Place.AsWritten(occurrence.offset))
+            else settledKey(stats, occurrence.offset)
+          place -> Mention(item, executes)
+        }
       }
-      .filter(_.item != id)
+      .sortBy { case (place, _) => place }
+      .map { case (_, mention) => mention }
     Mentions(
       used = mentioned.map(_.item).distinct,
       executed = mentioned.filter(_.executes).map(_.item).distinct

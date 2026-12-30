@@ -184,38 +184,23 @@ private[scalafix] object Scopes {
   // The names written in the source that a statement defines, or none if it
   // isn't a definition, such as an import or an expression, or is an
   // anonymous given, whose name is empty.
-  private def definedNames(stat: Stat): List[Name] = {
-    val names = stat match {
-      case defn: Defn => definitionNames(defn)
-      case decl: Decl => declarationNames(decl)
-      case _          => Nil
-    }
-    names.filter(_.value.nonEmpty)
-  }
-
-  // Every kind of `Defn` is named, so the only ones the last case can see
-  // are scalameta's quasiquote placeholders, which parsed source never holds;
-  // they're private to scalameta, so the compiler can't be shown that.
+  //
   // A `val` or `var` has patterns (`pats`) on its left rather than a name:
   // `val a, b = 0` has two, and `val (x, y) = pair` one, which binds two
-  // names. An enum case defines its name, or each of its names in
-  // `case A, B`.
-  private def definitionNames(defn: Defn): List[Name] = defn match {
-    case defn: Defn.Def              => List(defn.name)
-    case defn: Defn.Macro            => List(defn.name)
-    case defn: Defn.Val              => defn.pats.flatMap(patternNames)
-    case defn: Defn.Var              => defn.pats.flatMap(patternNames)
-    case defn: Defn.Type             => List(defn.name)
-    case defn: Defn.Class            => List(defn.name)
-    case defn: Defn.Trait            => List(defn.name)
-    case defn: Defn.Object           => List(defn.name)
-    case defn: Defn.Enum             => List(defn.name)
-    case defn: Defn.Given            => List(defn.name)
-    case defn: Defn.GivenAlias       => List(defn.name)
-    case defn: Defn.ExtensionGroup   => extensionNames(defn)
-    case defn: Defn.EnumCase         => List(defn.name)
-    case defn: Defn.RepeatedEnumCase => defn.cases
-    case _                           => Nil
+  // names. Everything else is a scalameta `Member`, except a given, which is
+  // a `GivenLike`. The guard leaves out members that aren't definitions, such
+  // as a package.
+  private def definedNames(stat: Stat): List[Name] = {
+    val names = stat match {
+      case defn: Defn.ExtensionGroup   => extensionNames(defn)
+      case defn: Defn.RepeatedEnumCase => defn.cases
+      case withPats: Tree.WithPats     => withPats.pats.flatMap(patternNames)
+      case defn: Stat.GivenLike        => List(defn.name)
+      case defn: scala.meta.Member if defn.is[Defn] || defn.is[Decl] =>
+        List(defn.name)
+      case _ => Nil
+    }
+    names.filter(_.value.nonEmpty)
   }
 
   // An extension's methods can be abstract, in a trait.
@@ -225,17 +210,6 @@ private[scalafix] object Scopes {
       case member: Decl.Def => List(member.name)
       case _                => Nil
     }
-
-  // As with `definitionNames`, every kind is named, and the last case is
-  // for quasiquote placeholders only.
-  private def declarationNames(decl: Decl): List[Name] = decl match {
-    case decl: Decl.Def   => List(decl.name)
-    case decl: Decl.Val   => decl.pats.flatMap(patternNames)
-    case decl: Decl.Var   => decl.pats.flatMap(patternNames)
-    case decl: Decl.Type  => List(decl.name)
-    case decl: Decl.Given => List(decl.name)
-    case _                => Nil
-  }
 
   // `Pat.Var` is the only pattern that binds a name; `collect` finds it
   // inside the others, such as a tuple, `x @ ...` or `x: T`.
@@ -257,12 +231,9 @@ private[scalafix] object Scopes {
 
   def nested(stat: Stat): Option[Scope] = {
     val stats = stat match {
-      case defn: Defn.Object         => defn.templ.body.stats
-      case defn: Defn.Class          => defn.templ.body.stats
-      case defn: Defn.Trait          => defn.templ.body.stats
-      case defn: Defn.Enum           => defn.templ.body.stats
       case defn: Defn.ExtensionGroup => extensionMembers(defn)
-      case _                         => Nil
+      // Not a copy: `CanonicalOrder` caches by this list's identity.
+      case _ => templateOf(stat).fold(List.empty[Stat])(_.body.stats)
     }
     Some(Scope(stats, classBody = isClassLike(stat)))
       .filter(_.stats.nonEmpty)
@@ -276,6 +247,14 @@ private[scalafix] object Scopes {
       case block: Term.Block => block.stats
       case stat              => List(stat)
     }
+
+  def templateOf(stat: Stat): Option[Template] = stat match {
+    case defn: Defn.Object => Some(defn.templ)
+    case defn: Defn.Class  => Some(defn.templ)
+    case defn: Defn.Trait  => Some(defn.templ)
+    case defn: Defn.Enum   => Some(defn.templ)
+    case _                 => None
+  }
 
   // A class, trait or enum: what has instances, fields, and a companion in
   // SemanticDB even when none is written out.
@@ -293,14 +272,6 @@ private[scalafix] object Scopes {
   private def scopesIn(stats: List[Stat]): List[Scope] = {
     val (packages, members) = stats.partition(_.isInstanceOf[Pkg])
     Scope(members, classBody = false) :: packages.flatMap(scopes)
-  }
-
-  def templateOf(stat: Stat): Option[Template] = stat match {
-    case defn: Defn.Object => Some(defn.templ)
-    case defn: Defn.Class  => Some(defn.templ)
-    case defn: Defn.Trait  => Some(defn.templ)
-    case defn: Defn.Enum   => Some(defn.templ)
-    case _                 => None
   }
 
   def visibilityOf(stat: Stat): Visibility =

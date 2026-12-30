@@ -28,7 +28,8 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
 
   private def editsFor(scope: Scope): List[Edit] = {
     val members = membersOf(scope)
-    val Ordered(items, order) = canonicalOrder(scope, members)
+    val ordered = canonicalOrder(scope, members)
+    val Ordered(items, order) = ordered
     // A kept range is one item however many definitions it holds, so it is
     // reported once, at its first definition, rather than once for each.
     items.filter(_.kept.isDefined).foreach { item =>
@@ -36,7 +37,7 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
     }
     lazy val nestedEdits =
       items.filter(_.kept.isEmpty).flatMap(_.stats).flatMap(editsWithin)
-    if (isInOrder(members, Ordered(items, order))) nestedEdits.toList
+    if (isInOrder(members, ordered)) nestedEdits.toList
     else reordered(items, order).getOrElse(nestedEdits.toList)
   }
 
@@ -139,21 +140,21 @@ private[scalafix] final class FileOrder(implicit doc: SemanticDocument) {
       items: Vector[Item],
       order: List[ItemId]
   ): List[List[Stat]] = {
-    val (groups, current) =
-      order.foldLeft((List.empty[List[Stat]], List.empty[Stat])) {
-        case ((groups, current), id) =>
-          val item = items(id)
-          if (item.isAnchoredWhole) (current.reverse :: groups, Nil)
-          else {
-            val held = source.anchoredStats(item)
-            item.stats.foldLeft((groups, current)) {
-              case ((groups, current), stat) =>
-                if (held.contains(stat)) (current.reverse :: groups, Nil)
-                else (groups, stat :: current)
-            }
-          }
+    // None marks an anchor.
+    val marked: List[Option[Stat]] = order.flatMap { id =>
+      val item = items(id)
+      if (item.isAnchoredWhole) List(None)
+      else {
+        val held = source.anchoredStats(item)
+        item.stats.map(stat => Some(stat).filterNot(held.contains(_)))
       }
-    (current.reverse :: groups).reverse
+    }
+    val (first, rest) =
+      marked.foldRight((List.empty[Stat], List.empty[List[Stat]])) {
+        case (None, (current, groups))       => (Nil, current :: groups)
+        case (Some(stat), (current, groups)) => (stat :: current, groups)
+      }
+    first :: rest
   }
 
   // A definition's block as it will read once the scopes nested in it are
