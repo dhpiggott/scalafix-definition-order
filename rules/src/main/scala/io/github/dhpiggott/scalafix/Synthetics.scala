@@ -48,10 +48,9 @@ private[scalafix] object Synthetics {
   }
 
   // The symbol that declares a scope's members: the object, class, trait or
-  // enum whose body it is, or, for a file's top level, the object Scala 3
-  // puts top-level terms in, named after the file (`Givens$package` for
-  // `Givens.scala`). A top-level term's symbol belongs to that object, and
-  // a type's to the package.
+  // enum whose body it is. At a file's top level it's the object that Scala 3
+  // wraps givens in, along with vals, defs and type aliases, which is named
+  // after the file (`Givens$package` for `Givens.scala`).
   private def ownerOf(stats: List[Stat])(implicit
       doc: SemanticDocument
   ): Option[Symbol] =
