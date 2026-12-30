@@ -70,8 +70,7 @@ private[scalafix] object Synthetics {
           .collect { case pkg: Pkg => pkg.ref.symbol }
           .getOrElse(Symbol.EmptyPackage)
         val file = DefinitionOrder.pathOf(doc).split('/').last
-        // `$` on its own, so the lint doesn't take it for an interpolation.
-        val name = file.stripSuffix(".scala") + '$' + "package"
+        val name = s"${file.stripSuffix(".scala")}$$package"
         val escaped =
           if (isIdentifier(name)) name else "`" + name + "`"
         Some(Symbol(pkg.value + escaped + ".")).filter(_.info.isDefined)
