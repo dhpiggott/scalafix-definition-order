@@ -29,6 +29,10 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
   private val orders =
     new java.util.IdentityHashMap[List[Stat], Ordered]
 
+  // Each definition's `settledOrder`, compared by reference, as in `orders`.
+  private val settledOrders =
+    new java.util.IdentityHashMap[Stat, Option[Ordered]]
+
   // Worked out once per scope: the scope around it reads it too (see
   // `settledKey`).
   def apply(scope: Scope, members: List[Member]): Ordered =
@@ -247,14 +251,19 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
 
   // The order the scope nested in a definition will end up in: its
   // canonical order, unless the rule can't rewrite it, which leaves it as
-  // written (None).
+  // written (None). Worked out once per definition, since `settledKey` asks
+  // for it again for every name inside one.
   private def settledOrder(stat: Stat): Option[Ordered] =
-    nested(stat).flatMap { scope =>
-      val members = membersOf(scope)
-      Some(apply(scope, members)).filter { ordered =>
-        isInOrder(members, ordered) ||
-        source.obstacle(ordered.items, ordered.order).isEmpty
+    Option(settledOrders.get(stat)).getOrElse {
+      val settled = nested(stat).flatMap { scope =>
+        val members = membersOf(scope)
+        Some(apply(scope, members)).filter { ordered =>
+          isInOrder(members, ordered) ||
+          source.obstacle(ordered.items, ordered.order).isEmpty
+        }
       }
+      settledOrders.put(stat, settled)
+      settled
     }
 
   // The items an item's classes, traits, enums and objects extend.
