@@ -14,9 +14,9 @@ private[scalafix] object Scopes {
     stat.pos.start <= offset && offset < stat.pos.end
 
   // The runs of enum cases in a scope: cases written one after another,
-  // with nothing but whitespace and comments between them. Each case maps
-  // to the run it is in, and both are given by where they start, since
-  // offsets tell statements apart.
+  // with nothing but whitespace and comments between them. Maps the position
+  // where each case starts to the position where its run starts. No two
+  // statements start at the same position, so that identifies both.
   def enumCaseRuns(stats: List[Stat]): Map[Int, Int] = {
     val (runs, _) =
       stats.foldLeft((Map.empty[Int, Int], Option.empty[Int])) {
