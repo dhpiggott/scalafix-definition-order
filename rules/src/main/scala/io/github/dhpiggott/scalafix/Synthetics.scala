@@ -4,7 +4,6 @@ import scala.meta.Defn
 import scala.meta.Pkg
 import scala.meta.Stat
 import scala.meta.Template
-import scala.meta.Term
 
 import io.github.dhpiggott.scalafix.Scopes.*
 import scalafix.v1.*
@@ -64,23 +63,18 @@ private[scalafix] object Synthetics {
           case defn: Pkg.Object  => defn.name.symbol
         }
       case parent =>
-        val pkg = parent match {
-          case body: Pkg.Body =>
-            body.parent.collect { case pkg: Pkg => pkg.ref }.map {
-              case name: Term.Name     => name.symbol
-              case select: Term.Select => select.name.symbol
-              case other               => other.symbol
-            }
-          case _ => Some(Symbol.EmptyPackage)
-        }
+        // The object's symbol is its package's symbol, then its own name:
+        // `a/shapes/Shapes$package.` for `Shapes.scala` in `package a.shapes`.
+        // A file with no package clause is in the empty package.
+        val pkg = parent.parent
+          .collect { case pkg: Pkg => pkg.ref.symbol }
+          .getOrElse(Symbol.EmptyPackage)
         val file = DefinitionOrder.pathOf(doc).split('/').last
         // `$` on its own, so the lint doesn't take it for an interpolation.
         val name = file.stripSuffix(".scala") + '$' + "package"
         val escaped =
           if (isIdentifier(name)) name else "`" + name + "`"
-        pkg
-          .map(pkg => Symbol(pkg.value + escaped + "."))
-          .filter(_.info.isDefined)
+        Some(Symbol(pkg.value + escaped + ".")).filter(_.info.isDefined)
     }
 
   // Whether a name can be written in a symbol as it is, or has to be put in
