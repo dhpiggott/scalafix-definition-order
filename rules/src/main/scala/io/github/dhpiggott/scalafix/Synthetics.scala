@@ -102,10 +102,11 @@ private[scalafix] object Synthetics {
     }
   }
 
-  // Whether every member of a given's body that the source names belongs
-  // to one of the symbols it's matched with, as a check that the match is
-  // right. A given with no body, or none the source names, has nothing to
-  // check.
+  // Checks that a given was matched with the right name, using the members
+  // written in its body. The given's own name isn't in the source, but its
+  // members' names are, so SemanticDB says which given each belongs to: `show`
+  // in `given Show[Int] with ...` belongs to `given_Show_Int`. A given with no
+  // body, or no named members, has nothing to check, so it passes.
   private def membersBelongTo(stat: Stat, name: GivenName)(implicit
       doc: SemanticDocument
   ): Boolean = stat match {
