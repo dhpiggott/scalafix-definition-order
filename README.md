@@ -160,6 +160,8 @@ out of order and leaves it for you to fix by hand:
 - **Something that isn't a definition sits between two definitions**, such as
   a comment with a blank line below it, or an expression. The rule doesn't
   know which definition it belongs with, so it has nowhere to move it to.
+  An anonymous `given` counts as one too in the rare case that the rule
+  can't find the name the compiler gave it.
 - **Two definitions that each contain a `scalafix:off` range or a
   `scalafix:ok` comment have to swap places.** Scalafix discards any edit
   inside one of those, so a definition holding one, such as an object with a

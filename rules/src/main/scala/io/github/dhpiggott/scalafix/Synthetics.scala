@@ -35,9 +35,10 @@ private[scalafix] object Synthetics {
   // givens adds their names too, but the compiler puts what a scope exports
   // after everything written in it, so any names left over are those.
   //
-  // No known code breaks this. If some does, the rule fails instead of
-  // skipping the scope, so that whoever hits it knows, and can report or fix
-  // it.
+  // If they don't match up, none has a name. That happens when the file has
+  // changed since its SemanticDB was made, as when scalafix on a project's
+  // JVM build rewrites a file its Native build shares. Scalafix only checks
+  // for that after running the rule, so failing here would fail such builds.
   def givenNamesIn(stats: List[Stat], named: Set[Symbol])(implicit
       doc: SemanticDocument
   ): Map[Stat, GivenName] = {
@@ -47,18 +48,7 @@ private[scalafix] object Synthetics {
     val lineUp = givens.size <= names.size && matched.forall {
       case (stat, name) => membersBelongTo(stat, name)
     }
-    if (!lineUp) {
-      val path = DefinitionOrder.pathOf(doc)
-      val line = givens.headOption.fold(1)(_.pos.startLine + 1)
-      throw new IllegalStateException(
-        "DefinitionOrder can't tell which names the compiler gave the " +
-          s"anonymous givens in the scope at $path:$line. This is a bug in " +
-          "the rule. To get past it, name those givens or add the file to " +
-          "DefinitionOrder.exclude. Reports and fixes are welcome: " +
-          "https://github.com/dhpiggott/scalafix-definition-order"
-      )
-    }
-    matched.toMap
+    if (lineUp) matched.toMap else Map.empty
   }
 
   // The symbol that declares a scope's members: the object, class, trait or
