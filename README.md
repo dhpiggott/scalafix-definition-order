@@ -14,22 +14,23 @@ that order, and `scalafix --check DefinitionOrder` fails if a file isn't in it.
 
 ## Example
 
-```scala
-def helper: Int = 1
-
-def entry: Int = helper + other
-
-def other: Int = 2
-```
-
-becomes
+This file is in the rule's order, and the comments say why each definition is
+where it is. Shuffle the definitions and the rule puts them back.
 
 ```scala
-def entry: Int = helper + other
+// A type goes immediately above the first definition that names it.
+final case class Order(prices: List[Double])
 
-def helper: Int = 1
+// Nothing here uses checkout, so it is the entry point.
+def checkout(order: Order): Double = subtotal(order) + shipping(order)
 
-def other: Int = 2
+// Helpers follow in the order their caller mentions them.
+def subtotal(order: Order): Double = round(order.prices.sum)
+
+def shipping(order: Order): Double = round(order.prices.size * 1.5)
+
+// A shared helper goes below the last of its callers.
+def round(amount: Double): Double = math.rint(amount * 100) / 100
 ```
 
 ## Installation
