@@ -92,11 +92,18 @@ extension block. Each scope has exactly one order:
   the members of a cycle that no root leads into. A qualified modifier, such as
   `private[pkg]`, counts the same as a bare one, and overloads that share a
   name are ordered by their source text, so the result never depends on the
-  order they were written in.
+  order they were written in. An anonymous `given` goes by the name the
+  compiler gives it, such as `given_Show_Int` for `given Show[Int]`, which
+  every Scala 3 release so far gives alike.
 - **A class, trait or enum body puts its declarations first, then its fields**
   (strict `val`s and `var`s), then everything else. A declaration is an
   abstract member, a `def`, `val`, `var`, `type` or `given` with no body, so a
   trait reads as its contract first. Each part is ordered as above.
+- **An enum's cases stay where they are, and the rest of its body goes below
+  them.** A case's ordinal is its place in the order the cases are written,
+  so the rule never moves one. Each run of cases written together stays
+  put as a block, and the enum's other members move below the last run,
+  in the order above. Cases split into several runs stay split.
 
 ## How this relates to *Clean Code*
 
@@ -151,15 +158,17 @@ In two cases the rule can't rewrite a scope safely, so it reports the scope as
 out of order and leaves it for you to fix by hand:
 
 - **Something that isn't a definition sits between two definitions**, such as
-  a comment with a blank line below it, an enum `case`, or an anonymous
-  `given`. The rule doesn't know which definition it belongs with, so it has
-  nowhere to move it to.
+  a comment with a blank line below it, or an expression. The rule doesn't
+  know which definition it belongs with, so it has nowhere to move it to.
+  An anonymous `given` counts as one too in the rare case that the rule
+  can't find the name the compiler gave it.
 - **Two definitions that each contain a `scalafix:off` range or a
   `scalafix:ok` comment have to swap places.** Scalafix discards any edit
   inside one of those, so a definition holding one, such as an object with a
   range in its body, stays where it is and the rest of its scope is arranged
   around it, as with a range of its own (see below). Two of them can't both
-  stay put and change places.
+  stay put and change places. Nor can one of them and an enum's cases, which
+  stay put too.
 
 ## Keeping an order the code can't express
 

@@ -1,8 +1,131 @@
 package io.github.dhpiggott.scalafix
 
+import scala.meta.Defn
+import scala.meta.Pkg
+import scala.meta.Stat
+import scala.meta.Template
+
+import io.github.dhpiggott.scalafix.Scopes.*
 import scalafix.v1.*
 
+// What the compiler fills in that the source doesn't spell out, read from
+// SemanticDB: uses it inserts, and the names it gives anonymous givens.
 private[scalafix] object Synthetics {
+
+  // The name the compiler gives an anonymous given, such as
+  // `given_Show_Int` for `given Show[Int] with ...`, and the symbols that
+  // carry it: one, or for a given with parameters and a body, a class and
+  // the method that makes one, which share the name.
+  final case class GivenName(value: String, symbols: List[Symbol])
+
+  // The names of a scope's anonymous givens. They're what an anonymous
+  // given is ordered by, and their symbols are how a use of one, which is
+  // always inserted (see `inferredUses`), is traced to it. The latest
+  // release of every Scala 3 minor version from 3.0 to 3.10 gives the same
+  // names, so the order doesn't change with the compiler.
+  //
+  // An anonymous given's name is invented by the compiler. From Scala 3.1,
+  // SemanticDB only records where a symbol is defined if its name is written
+  // there, so nothing points from the given to its symbol. So the givens are
+  // matched to the symbols by order instead. The scope's owner (the object,
+  // class, trait or enum whose body it is, or a file's top-level definitions)
+  // declares its members in the order they're written, and its anonymous
+  // givens are the ones named `given_...` that no written name defines
+  // (`named`), so the nth given has the nth of those names. An `export` of
+  // givens adds their names too, but the compiler puts what a scope exports
+  // after everything written in it, so any names left over are those.
+  //
+  // If they don't match up, none has a name. That happens when the file has
+  // changed since its SemanticDB was made, as when scalafix on a project's
+  // JVM build rewrites a file its Native build shares. Scalafix only checks
+  // for that after running the rule, so failing here would fail such builds.
+  def givenNamesIn(stats: List[Stat], named: Set[Symbol])(implicit
+      doc: SemanticDocument
+  ): Map[Stat, GivenName] = {
+    val givens = stats.filter(isAnonymousGiven)
+    val names = ownerOf(stats).toList.flatMap(givenDeclarations(_, named))
+    val matched = givens.zip(names)
+    val lineUp = givens.size <= names.size && matched.forall {
+      case (stat, name) => membersBelongTo(stat, name)
+    }
+    if (lineUp) matched.toMap else Map.empty
+  }
+
+  // The symbol that declares a scope's members: the object, class, trait or
+  // enum whose body it is. At a file's top level it's the object that Scala 3
+  // wraps givens in, along with vals, defs and type aliases, which is named
+  // after the file (`Givens$package` for `Givens.scala`).
+  private def ownerOf(stats: List[Stat])(implicit
+      doc: SemanticDocument
+  ): Option[Symbol] =
+    stats.headOption.flatMap(_.parent).flatMap {
+      case body: Template.Body =>
+        body.parent.flatMap(_.parent).collect {
+          case defn: Defn.Object => defn.name.symbol
+          case defn: Defn.Class  => defn.name.symbol
+          case defn: Defn.Trait  => defn.name.symbol
+          case defn: Defn.Enum   => defn.name.symbol
+          case defn: Pkg.Object  => defn.name.symbol
+        }
+      case parent =>
+        // The object's symbol is its package's symbol, then its own name:
+        // `a/shapes/Shapes$package.` for `Shapes.scala` in `package a.shapes`.
+        // A file with no package clause is in the empty package.
+        val pkg = parent.parent
+          .collect { case pkg: Pkg => pkg.ref.symbol }
+          .getOrElse(Symbol.EmptyPackage)
+        val file = DefinitionOrder.pathOf(doc).split('/').last
+        val name = s"${file.stripSuffix(".scala")}$$package"
+        val escaped =
+          if (isIdentifier(name)) name else "`" + name + "`"
+        Some(Symbol(pkg.value + escaped + "."))
+    }
+
+  // Whether a name can be written in a symbol as it is, or has to be put in
+  // backticks: SemanticDB's rule is Java's.
+  private def isIdentifier(name: String): Boolean =
+    name.nonEmpty && Character.isJavaIdentifierStart(name.head) &&
+      name.tail.forall(Character.isJavaIdentifierPart)
+
+  // The names of the anonymous givens `owner` declares, in the order
+  // they're written. A given with parameters and a body, such as
+  // `given [A](using Show[A]): Show[List[A]] with ...`, declares two things
+  // with the same name: a class, and the method that makes an instance of it.
+  private def givenDeclarations(owner: Symbol, named: Set[Symbol])(implicit
+      doc: SemanticDocument
+  ): List[GivenName] = {
+    val declarations = owner.info.map(_.signature).toList.flatMap {
+      case signature: ClassSignature => signature.declarations
+      case _                         => Nil
+    }
+    val synthesised = declarations.filter { info =>
+      info.displayName.startsWith("given_") && !named(info.symbol)
+    }
+    val byName = synthesised.groupBy(_.displayName)
+    synthesised.map(_.displayName).distinct.map { name =>
+      GivenName(name, byName(name).map(_.symbol))
+    }
+  }
+
+  // Checks that a given was matched with the right name, using the members
+  // written in its body. The given's own name isn't in the source, but its
+  // members' names are, so SemanticDB says which given each belongs to: `show`
+  // in `given Show[Int] with ...` belongs to `given_Show_Int`. A given with no
+  // named members in its body passes too.
+  private def membersBelongTo(stat: Stat, name: GivenName)(implicit
+      doc: SemanticDocument
+  ): Boolean = stat match {
+    case defn: Defn.Given =>
+      defn.templ.body.stats
+        .flatMap(namedMember)
+        .flatMap(_.symbols)
+        .filterNot(_.isNone)
+        .forall(symbol => name.symbols.contains(symbol.owner))
+    // `given Show[Int] = ...` (a `Defn.GivenAlias`) or an abstract
+    // `given Show[Int]` (a `Decl.Given`): there are no members to check, so
+    // the match rests on the order alone.
+    case _ => true
+  }
 
   final case class Occurrence(offset: Int, symbol: Symbol)
 
