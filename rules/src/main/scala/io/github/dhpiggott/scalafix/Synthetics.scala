@@ -95,8 +95,9 @@ private[scalafix] object Synthetics {
     val synthesised = declarations.filter { info =>
       info.displayName.startsWith("given_") && !named(info.symbol)
     }
+    val byName = synthesised.groupBy(_.displayName)
     synthesised.map(_.displayName).distinct.map { name =>
-      GivenName(name, synthesised.filter(_.displayName == name).map(_.symbol))
+      GivenName(name, byName(name).map(_.symbol))
     }
   }
 
