@@ -106,7 +106,7 @@ private[scalafix] object Synthetics {
   // written in its body. The given's own name isn't in the source, but its
   // members' names are, so SemanticDB says which given each belongs to: `show`
   // in `given Show[Int] with ...` belongs to `given_Show_Int`. A given with no
-  // body, or no named members, has nothing to check, so it passes.
+  // named members in its body passes too.
   private def membersBelongTo(stat: Stat, name: GivenName)(implicit
       doc: SemanticDocument
   ): Boolean = stat match {
@@ -116,6 +116,9 @@ private[scalafix] object Synthetics {
         .flatMap(_.symbols)
         .filterNot(_.isNone)
         .forall(symbol => name.symbols.contains(symbol.owner))
+    // `given Show[Int] = ...` (a `Defn.GivenAlias`) or an abstract
+    // `given Show[Int]` (a `Decl.Given`): there are no members to check, so
+    // the match rests on the order alone.
     case _ => true
   }
 
