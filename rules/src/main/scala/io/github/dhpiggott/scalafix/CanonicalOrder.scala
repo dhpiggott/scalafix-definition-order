@@ -52,8 +52,9 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
     // The walk runs in phases, each placing all of its items before the next
     // starts. A class, trait or enum body has three: its declarations, its
     // fields, then the rest, which is how its declarations and fields come
-    // first. An enum's cases come before all three, as its contract does in
-    // a trait. Any other scope has one.
+    // first. An enum's cases come before all three: they say what the enum
+    // is, as a trait's abstract members say what the trait is. Any other
+    // scope has one.
     val phaseOf = items.map { item =>
       if (!scope.classBody) 0
       else if (item.isEnumCases) 0
