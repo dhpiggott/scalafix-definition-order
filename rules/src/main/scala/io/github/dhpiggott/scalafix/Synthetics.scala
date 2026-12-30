@@ -73,7 +73,7 @@ private[scalafix] object Synthetics {
         val name = s"${file.stripSuffix(".scala")}$$package"
         val escaped =
           if (isIdentifier(name)) name else "`" + name + "`"
-        Some(Symbol(pkg.value + escaped + ".")).filter(_.info.isDefined)
+        Some(Symbol(pkg.value + escaped + "."))
     }
 
   // Whether a name can be written in a symbol as it is, or has to be put in
