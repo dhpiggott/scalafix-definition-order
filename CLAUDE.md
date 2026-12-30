@@ -29,6 +29,8 @@ when working on the rule itself.
   scalafmt, because formatting one would change what it tests. The one
   exception is configuration that fails to load, where the rule never runs:
   `DefinitionOrderConfigSuite` tests the decoder on its own.
+  `ExportedGivens` has no output either: the rule has to fail on it, and
+  `DefinitionOrderSuite` checks the error.
 - The rule is run on its own sources. Scalafix can't load a rule into the
   project that compiles it, so `dogfood` compiles `rules`' sources a second time
   and loads the rule from `rules` (`rules % ScalafixConfig`). After changing the

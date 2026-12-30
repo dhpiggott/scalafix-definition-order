@@ -31,9 +31,15 @@ private[scalafix] object Synthetics {
   // class, trait or enum whose body it is, or a file's top-level definitions)
   // declares its members in the order they're written, and its anonymous
   // givens are the ones named `given_...` that no written name defines
-  // (`named`). If there are as many of those as there are anonymous givens in
-  // the scope, the nth is the nth's name; if not, or the owner can't be found,
-  // none has one.
+  // (`named`). There should be as many of those as there are anonymous givens
+  // in the scope, and the nth is then the nth's name.
+  //
+  // Some valid code breaks that, and the rule fails on it. The known case is
+  // an `export` of givens, which adds names to the scope that no given in it
+  // accounts for. This is a gap, left open on purpose: one person maintains
+  // this rule, and only puts time into what their own projects need. Failing
+  // tells anyone who does need it exactly what's missing, where skipping the
+  // scope would hide it. Contributions that close it are welcome.
   def givenNamesIn(stats: List[Stat], named: Set[Symbol])(implicit
       doc: SemanticDocument
   ): Map[Stat, GivenName] = {
@@ -43,7 +49,19 @@ private[scalafix] object Synthetics {
     val lineUp = givens.size == names.size && matched.forall {
       case (stat, name) => membersBelongTo(stat, name)
     }
-    if (lineUp) matched.toMap else Map.empty
+    if (!lineUp) {
+      val path = DefinitionOrder.pathOf(doc)
+      val line = givens.headOption.fold(1)(_.pos.startLine + 1)
+      throw new UnsupportedOperationException(
+        "DefinitionOrder can't tell which names the compiler gave the " +
+          s"anonymous givens in the scope at $path:$line. This is a gap in " +
+          "the rule, which an export of givens in the same scope is known to " +
+          "hit. To get past it, name those givens or add the file to " +
+          "DefinitionOrder.exclude. Contributions that close the gap are " +
+          "welcome: https://github.com/dhpiggott/scalafix-definition-order"
+      )
+    }
+    matched.toMap
   }
 
   // The symbol that declares a scope's members: the object, class, trait or

@@ -142,9 +142,8 @@ private[scalafix] object Scopes {
   final case class Scope(stats: List[Stat], classBody: Boolean)
 
   // An anonymous given's name is empty in the tree, so it takes the one the
-  // compiler gives it (see `Synthetics.givenNamesIn`). One whose name can't
-  // be found defines nothing the rule can see, and stays a statement it
-  // can't move.
+  // compiler gives it (see `Synthetics.givenNamesIn`, which fails if it can't
+  // find it).
   def membersOf(scope: Scope)(implicit
       doc: SemanticDocument
   ): List[Member] = {

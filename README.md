@@ -160,8 +160,6 @@ out of order and leaves it for you to fix by hand:
 - **Something that isn't a definition sits between two definitions**, such as
   a comment with a blank line below it, or an expression. The rule doesn't
   know which definition it belongs with, so it has nowhere to move it to.
-  An anonymous `given` counts as one too in the rare case that the rule
-  can't find the name the compiler gave it.
 - **Two definitions that each contain a `scalafix:off` range or a
   `scalafix:ok` comment have to swap places.** Scalafix discards any edit
   inside one of those, so a definition holding one, such as an object with a
@@ -227,6 +225,10 @@ That is the only setting. A key the rule doesn't know, such as a misspelt
   2.13, SemanticDB doesn't record an implicit argument passed to a macro, such
   as the `Surface` that metaconfig's `deriveDecoder` takes, so the rule can't
   see that use.
+- The rule fails on a scope that has both an anonymous `given` and an `export`
+  of givens, because it can't tell which names the compiler gave the anonymous
+  ones. Naming them, or excluding the file, gets past it. I only put time into
+  what my own projects need, so this one is open to contributions.
 - A use from another scope doesn't count. Initialisation order across scopes is
   still yours to watch.
 
