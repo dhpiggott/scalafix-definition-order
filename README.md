@@ -225,10 +225,6 @@ That is the only setting. A key the rule doesn't know, such as a misspelt
   2.13, SemanticDB doesn't record an implicit argument passed to a macro, such
   as the `Surface` that metaconfig's `deriveDecoder` takes, so the rule can't
   see that use.
-- The rule fails on a scope that has both an anonymous `given` and an `export`
-  of givens, because it can't tell which names the compiler gave the anonymous
-  ones. Naming them, or excluding the file, gets past it. I only put time into
-  what my own projects need, so this one is open to contributions.
 - A use from another scope doesn't count. Initialisation order across scopes is
   still yours to watch.
 

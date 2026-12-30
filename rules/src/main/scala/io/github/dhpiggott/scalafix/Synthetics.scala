@@ -31,34 +31,31 @@ private[scalafix] object Synthetics {
   // class, trait or enum whose body it is, or a file's top-level definitions)
   // declares its members in the order they're written, and its anonymous
   // givens are the ones named `given_...` that no written name defines
-  // (`named`). There should be as many of those as there are anonymous givens
-  // in the scope, and the nth is then the nth's name.
+  // (`named`), so the nth given has the nth of those names. An `export` of
+  // givens adds their names too, but the compiler puts what a scope exports
+  // after everything written in it, so any names left over are those.
   //
-  // Some valid code breaks that, and the rule fails on it. The known case is
-  // an `export` of givens, which adds names to the scope that no given in it
-  // accounts for. This is a gap, left open on purpose: one person maintains
-  // this rule, and only puts time into what their own projects need. Failing
-  // tells anyone who does need it exactly what's missing, where skipping the
-  // scope would hide it. Contributions that close it are welcome.
+  // No known code breaks this. If some does, the rule fails instead of
+  // skipping the scope, so that whoever hits it knows, and can report or fix
+  // it.
   def givenNamesIn(stats: List[Stat], named: Set[Symbol])(implicit
       doc: SemanticDocument
   ): Map[Stat, GivenName] = {
     val givens = stats.filter(isAnonymousGiven)
     val names = ownerOf(stats).toList.flatMap(givenDeclarations(_, named))
     val matched = givens.zip(names)
-    val lineUp = givens.size == names.size && matched.forall {
+    val lineUp = givens.size <= names.size && matched.forall {
       case (stat, name) => membersBelongTo(stat, name)
     }
     if (!lineUp) {
       val path = DefinitionOrder.pathOf(doc)
       val line = givens.headOption.fold(1)(_.pos.startLine + 1)
-      throw new UnsupportedOperationException(
+      throw new IllegalStateException(
         "DefinitionOrder can't tell which names the compiler gave the " +
-          s"anonymous givens in the scope at $path:$line. This is a gap in " +
-          "the rule, which an export of givens in the same scope is known to " +
-          "hit. To get past it, name those givens or add the file to " +
-          "DefinitionOrder.exclude. Contributions that close the gap are " +
-          "welcome: https://github.com/dhpiggott/scalafix-definition-order"
+          s"anonymous givens in the scope at $path:$line. This is a bug in " +
+          "the rule. To get past it, name those givens or add the file to " +
+          "DefinitionOrder.exclude. Reports and fixes are welcome: " +
+          "https://github.com/dhpiggott/scalafix-definition-order"
       )
     }
     matched.toMap
