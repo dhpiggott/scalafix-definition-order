@@ -83,8 +83,9 @@ private[scalafix] object Synthetics {
       name.tail.forall(Character.isJavaIdentifierPart)
 
   // The names of the anonymous givens `owner` declares, in the order
-  // they're written. A given with parameters and a body declares a class
-  // and the method that makes one, which share its name.
+  // they're written. A given with parameters and a body, such as
+  // `given [A](using Show[A]): Show[List[A]] with ...`, declares two things
+  // with the same name: a class, and the method that makes an instance of it.
   private def givenDeclarations(owner: Symbol, named: Set[Symbol])(implicit
       doc: SemanticDocument
   ): List[GivenName] = {
