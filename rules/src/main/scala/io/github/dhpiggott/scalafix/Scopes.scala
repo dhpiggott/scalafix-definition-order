@@ -232,7 +232,9 @@ private[scalafix] object Scopes {
   def nested(stat: Stat): Option[Scope] = {
     val stats = stat match {
       case defn: Defn.ExtensionGroup => extensionMembers(defn)
-      // Not a copy: `CanonicalOrder` caches by this list's identity.
+      // The tree's own list, not a copy such as `toList.flatMap` would build:
+      // `CanonicalOrder.orders` looks scopes up by reference, so a copy would
+      // never be found there.
       case _ => templateOf(stat).fold(List.empty[Stat])(_.body.stats)
     }
     Some(Scope(stats, classBody = isClassLike(stat)))
