@@ -130,7 +130,12 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
       .groupBy { case (member, index) => groupOf(member, index, caseRuns) }
       .values
       .toVector
-      .sortBy(group => group.head._2)
+      // `groupBy` keeps each group in written order, so its head was written
+      // first.
+      .sortBy { group =>
+        val (_, index) = group.head
+        index
+      }
       .map { group =>
         val written = group.map { case (member, _) => member.stat }
         val kept = source.keptRangeOf(written.head)
