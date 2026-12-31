@@ -60,12 +60,8 @@ private[scalafix] object Synthetics {
   ): Option[Symbol] =
     stats.headOption.flatMap(_.parent).flatMap {
       case body: Template.Body =>
-        body.parent.flatMap(_.parent).collect {
-          case defn: Defn.Object => defn.name.symbol
-          case defn: Defn.Class  => defn.name.symbol
-          case defn: Defn.Trait  => defn.name.symbol
-          case defn: Defn.Enum   => defn.name.symbol
-          case defn: Pkg.Object  => defn.name.symbol
+        body.parent.flatMap(_.parent).collect { case defn: scala.meta.Member =>
+          defn.name.symbol
         }
       case parent =>
         // The object's symbol is its package's symbol, then its own name:

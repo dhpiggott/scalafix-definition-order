@@ -262,10 +262,6 @@ yet. These changes would let it go, most useful first:
 - **A Scalafix patch that replaces a range of the file.** Patches replace whole
   tokens or trees, so the rule turns each edit, which is a span of text, into
   token patches, and fails if one doesn't start on a token boundary.
-- **Exhaustive matches over scalameta's trees.** scalameta's quasiquote
-  placeholders are private subtypes of `Defn` and `Decl`, so a match over
-  every kind still needs a wildcard case, and the compiler can't say when a
-  new kind is added.
 
 ## Licence
 

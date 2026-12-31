@@ -1,7 +1,5 @@
 package io.github.dhpiggott.scalafix
 
-import scala.meta.*
-
 import metaconfig.Configured
 import scalafix.v1.*
 
@@ -70,12 +68,6 @@ class DefinitionOrder(config: DefinitionOrderConfig)
 }
 
 object DefinitionOrder {
-  private[scalafix] def pathOf(doc: SemanticDocument): String = {
-    val path = doc.input match {
-      case Input.File(file, _)        => file.toString
-      case Input.VirtualFile(file, _) => file
-      case other                      => other.syntax
-    }
-    path.replace('\\', '/')
-  }
+  private[scalafix] def pathOf(doc: SemanticDocument): String =
+    doc.input.syntax.replace('\\', '/')
 }

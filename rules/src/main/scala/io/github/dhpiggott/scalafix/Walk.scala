@@ -15,18 +15,18 @@ import io.github.dhpiggott.scalafix.Scopes.*
 private[scalafix] final class Walk(
     items: Vector[Item],
     pulls: Vector[List[ItemId]],
-    children: Vector[List[ItemId]],
-    waits: Vector[Set[ItemId]],
-    component: Vector[Int]
+    children: Vector[List[ItemId]]
 ) {
 
-  private val placed = Array.fill(items.size)(false)
+  private val component = Walk.stronglyConnected(pulls, children)
 
-  private val pulled = pulls.flatten.toSet
+  private val placed = Array.fill(items.size)(false)
 
   private val pullers = Walk.reverse(pulls)
 
   private var reversed = List.empty[ItemId]
+
+  private val waits = Walk.reverse(children)
 
   // Anything the walk didn't reach from a root, such as the members of a
   // cycle no root leads into: the first in key order that is free. One
@@ -88,7 +88,7 @@ private[scalafix] final class Walk(
   def isReady(id: ItemId): Boolean =
     waits(id).forall(user => placed(user) || component(user) == component(id))
 
-  def isPulled(id: ItemId): Boolean = pulled(id)
+  def isPulled(id: ItemId): Boolean = pullers(id).nonEmpty
 
   def order: List[ItemId] = reversed.reverse
 }
@@ -98,10 +98,10 @@ private[scalafix] object Walk {
   // Tarjan's algorithm over both kinds of edge, each pointing from the item
   // that goes above to the one that goes below.
   def stronglyConnected(
-      size: Int,
       pulls: Vector[List[ItemId]],
       children: Vector[List[ItemId]]
   ): Vector[Int] = {
+    val size = pulls.size
     val pulledBy = reverse(pulls)
     val below = Vector.tabulate(size)(id => children(id) ++ pulledBy(id))
     val index = Array.fill(size)(-1)

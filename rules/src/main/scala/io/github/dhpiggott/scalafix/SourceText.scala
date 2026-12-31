@@ -15,8 +15,20 @@ import scalafix.v1.*
 // patch. This is what decides whether a scope can be rewritten at all.
 private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
 
-  // Declared before `keptRanges` and `okLines`, whose initialisers read it.
+  // Declared before `directives`, whose initialiser reads it.
   private val tokens: Vector[Token] = doc.tokens.toVector
+
+  // The comments that turn this rule off or on, each with its first word.
+  private val directives: List[(String, Token.Comment)] =
+    tokens.toList.collect { case comment: Token.Comment => comment }.flatMap {
+      comment =>
+        wordsOf(comment) match {
+          case word :: rules
+              if word.startsWith("scalafix:") && appliesHere(rules) =>
+            List(word -> comment)
+          case _ => Nil
+        }
+    }
 
   val text: String = doc.input.text
 
@@ -26,34 +38,31 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
   // `scalafix:off` inside one, changes nothing; scalafix reports both as
   // unused suppressions.
   private val keptRanges: List[Span] = {
-    val markers = tokens.collect { case comment: Token.Comment =>
-      wordsOf(comment) match {
-        case "scalafix:off" :: rules if appliesHere(rules) =>
-          List(Marker(isOff = true, comment))
-        case "scalafix:on" :: rules if appliesHere(rules) =>
-          List(Marker(isOff = false, comment))
-        case _ => Nil
+    val (ranges, open) =
+      directives.foldLeft((List.empty[Span], Option.empty[Int])) {
+        case ((ranges, None), ("scalafix:off", off)) =>
+          (ranges, Some(off.start))
+        case ((ranges, Some(start)), ("scalafix:on", on)) =>
+          (Span(start, on.end) :: ranges, None)
+        case (state, _) => state
       }
-    }.flatten
-    val (ranges, open) = markers.foldLeft(
-      (List.empty[Span], Option.empty[Int])
-    ) {
-      case ((ranges, None), Marker(true, off)) => (ranges, Some(off.start))
-      case ((ranges, Some(start)), Marker(false, on)) =>
-        (Span(start, on.end) :: ranges, None)
-      case (state, _) => state
-    }
     (open.map(Span(_, text.length)).toList ++ ranges).reverse
   }
 
   // The lines a `scalafix:ok` comment disables this rule on.
-  private val okLines: List[Span] =
-    tokens.collect {
-      case comment: Token.Comment if isOkComment(comment) =>
-        Span(lineStart(comment.start), comment.end)
-    }.toList
+  private val okLines: List[Span] = directives.collect {
+    case ("scalafix:ok", comment) =>
+      Span(lineStart(comment.start), comment.end)
+  }
 
   private val tokenStarts: Array[Int] = tokens.map(_.start).toArray
+
+  // Of an item that isn't anchored whole, the definitions that stay where
+  // they are: those that hold a suppression (see `holdsSuppression`). Of a
+  // class and its companion, that can be only one of the two, and the other
+  // is still free to move to its side.
+  def anchoredStats(item: Item): List[Stat] =
+    item.stats.filter(holdsSuppression)
 
   def keptRangeOf(stat: Stat): Option[Span] =
     keptRanges.find(_.encloses(Span(stat.pos.start, stat.pos.end)))
@@ -117,18 +126,8 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
   // A scope's definitions, laid out as written, as the pieces a rewrite
   // moves.
   def runOf(items: Vector[Item]): Run = {
-    val pieces = items.indices.toList
-      .flatMap { id =>
-        val item = items(id)
-        wholeBlockOf(item) match {
-          case Some(block) => List(Piece(block, Some(id)))
-          case None        =>
-            item.stats.map { stat =>
-              Piece(blockOf(stat), Some(id).filter(_ => holdsSuppression(stat)))
-            }
-        }
-      }
-      .sortBy(_.block.start)
+    val pieces =
+      items.indices.toList.flatMap(piecesOf(items, _)).sortBy(_.block.start)
     val run = Span(pieces.head.block.start, pieces.last.block.end)
     Run(
       pieces = pieces,
@@ -154,14 +153,21 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
   // a run of enum cases, and one for each definition holding a suppression,
   // so a class and its companion that both hold one are two anchors, class
   // first.
-  def anchorsInOrder(items: Vector[Item], order: List[ItemId]): List[Piece] =
-    order.flatMap { id =>
-      val item = items(id)
-      wholeBlockOf(item) match {
-        case Some(block) => List(Piece(block, Some(id)))
-        case None        =>
-          anchoredStats(item).map(stat => Piece(blockOf(stat), Some(id)))
-      }
+  private def anchorsInOrder(
+      items: Vector[Item],
+      order: List[ItemId]
+  ): List[Piece] =
+    order.flatMap(piecesOf(items, _)).filter(_.anchoredItem.isDefined)
+
+  // An item's pieces: one for the whole of a kept range or a run of enum
+  // cases, or one for each definition.
+  private def piecesOf(items: Vector[Item], id: ItemId): List[Piece] =
+    wholeBlockOf(items(id)) match {
+      case Some(block) => List(Piece(block, Some(id)))
+      case None        =>
+        items(id).stats.map { stat =>
+          Piece(blockOf(stat), Some(id).filter(_ => holdsSuppression(stat)))
+        }
     }
 
   // The one block an item that stays where it is as a whole is written in
@@ -195,15 +201,6 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
     text.substring(from, to).split('\n').forall { line =>
       line.trim.isEmpty || line.trim.startsWith("//")
     }
-
-  // The definitions of an item that stay where they are: all of a kept
-  // range's or a run of enum cases', and of any other item those that hold
-  // a suppression (see `holdsSuppression`). Of a class and its companion,
-  // that can be only one of the two, and the other is still free to move to
-  // its side.
-  def anchoredStats(item: Item): List[Stat] =
-    if (item.isAnchoredWhole) item.stats
-    else item.stats.filter(holdsSuppression)
 
   // Whether a `scalafix:off` range or a `scalafix:ok` comment lies within
   // the definition, such as in the body of an object. Scalafix drops any
@@ -305,20 +302,14 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
     search(0, tokenStarts.length)
   }
 
-  private def isOkComment(comment: Token.Comment): Boolean =
-    wordsOf(comment) match {
-      case "scalafix:ok" :: rules => appliesHere(rules)
-      case _                      => false
-    }
+  private def appliesHere(rules: List[String]): Boolean =
+    rules.isEmpty || rules.contains("DefinitionOrder")
 
   // A comment's words, split on runs of whitespace and commas, so that
   // `// scalafix:off DefinitionOrder, Other` reads as `scalafix:off`,
   // `DefinitionOrder` and `Other`.
   private def wordsOf(comment: Token.Comment): List[String] =
     comment.value.trim.split("[\\s,]+").toList
-
-  private def appliesHere(rules: List[String]): Boolean =
-    rules.isEmpty || rules.contains("DefinitionOrder")
 }
 
 private[scalafix] object SourceText {
@@ -342,6 +333,4 @@ private[scalafix] object SourceText {
       indent: String,
       anchors: List[Piece]
   )
-
-  private final case class Marker(isOff: Boolean, comment: Token.Comment)
 }
