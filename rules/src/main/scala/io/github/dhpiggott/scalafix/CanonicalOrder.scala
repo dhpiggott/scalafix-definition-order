@@ -201,8 +201,9 @@ private[scalafix] final class CanonicalOrder(source: SourceText)(implicit
       stats.exists(covers(_, use.offset))
     }
     val kept = items(id).kept.isDefined
-    // Only the uses of other items are placed, each once: `sortBy` works its
-    // key out again for every comparison.
+    // `settledKey` is slow, and `sortBy` calls its function again for every
+    // comparison. So names that aren't uses of another item are dropped
+    // first, and each remaining one's key is worked out once, before sorting.
     val mentioned = (named ++ inferred)
       .flatMap { occurrence =>
         val executes = !occurrence.symbol.value.endsWith("#")
