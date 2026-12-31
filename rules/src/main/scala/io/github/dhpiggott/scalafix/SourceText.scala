@@ -23,8 +23,10 @@ private[scalafix] final class SourceText(implicit doc: SemanticDocument) {
     tokens.toList.collect { case comment: Token.Comment => comment }.flatMap {
       comment =>
         wordsOf(comment) match {
-          case word :: rules if appliesHere(rules) => List(word -> comment)
-          case _                                   => Nil
+          case word :: rules
+              if word.startsWith("scalafix:") && appliesHere(rules) =>
+            List(word -> comment)
+          case _ => Nil
         }
     }
 
